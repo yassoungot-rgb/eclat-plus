@@ -96,6 +96,47 @@ export function canWriteCustomers(user: AuthUserDto | null): boolean {
   return canWriteOrders(user);
 }
 
+export function canManageDeliveries(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'SALES_AGENT',
+  ]);
+}
+
+export function canConfirmRemittance(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'ACCOUNTANT',
+  ]);
+}
+
+export function canViewDeliveryReports(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'ACCOUNTANT',
+  ]);
+}
+
+export function isCourier(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, ['DELIVERY']);
+}
+
+export function isCourierOnly(user: AuthUserDto | null): boolean {
+  if (!user) return false;
+  return (
+    user.roles.includes('DELIVERY') &&
+    !user.roles.some((r) =>
+      ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SALES_AGENT'].includes(r),
+    )
+  );
+}
+
 async function throwApiError(res: Response): Promise<never> {
   const body = (await res.json().catch(() => null)) as {
     message?: string | string[];
@@ -246,4 +287,70 @@ export type Order = {
   createdAt: string;
   items: OrderItem[];
   customer?: Customer | null;
+};
+
+export type CourierUser = {
+  id: string;
+  name: string;
+  username: string;
+  phone: string | null;
+};
+
+export type DeliveryPayment = {
+  id: string;
+  deliveryId: string;
+  amount: number;
+  method: string;
+  collectedAt: string;
+  remittanceRequestedAt: string | null;
+  remittedAt: string | null;
+  notes: string | null;
+  collectedBy?: { id: string; name: string; username: string };
+};
+
+export type Delivery = {
+  id: string;
+  orderId: string;
+  trackingCode: string;
+  status: string;
+  address: string;
+  city: string;
+  recipientName: string;
+  recipientPhone: string;
+  deliveryFee: number;
+  notes: string | null;
+  deliveredAt: string | null;
+  failedAt: string | null;
+  returnedAt: string | null;
+  createdAt: string;
+  order?: Order;
+  assignments?: Array<{
+    id: string;
+    courierUserId: string;
+    status: string;
+    assignedAt: string;
+    courier?: CourierUser;
+  }>;
+  payments?: DeliveryPayment[];
+};
+
+export type CourierMission = {
+  id: string;
+  deliveryId: string;
+  status: string;
+  assignedAt: string;
+  delivery: Delivery;
+};
+
+export type DailyCourierReport = {
+  courier: CourierUser;
+  date: string;
+  assigned: number;
+  succeeded: number;
+  failed: number;
+  sales: number;
+  collected: number;
+  deliveryFees: number;
+  remitted: number;
+  remainingToRemit: number;
 };

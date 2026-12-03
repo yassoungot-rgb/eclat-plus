@@ -59,3 +59,30 @@ export const ORDERS_CANCEL_ROLES: RoleCode[] = [
 
 export const CUSTOMERS_READ_ROLES = ORDERS_READ_ROLES;
 export const CUSTOMERS_WRITE_ROLES = ORDERS_WRITE_ROLES;
+
+/** Board livraisons / affectation / suivi */
+export const DELIVERIES_MANAGE_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'SALES_AGENT',
+];
+
+/** Confirmation reversement livreur (pas self-service seul) */
+export const DELIVERIES_REMIT_CONFIRM_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'ACCOUNTANT',
+];
+
+/** Espace livreur (ses missions) */
+export const DELIVERIES_RUN_ROLES: RoleCode[] = ['DELIVERY', 'SUPER_ADMIN'];
+
+/** Rapport journalier livreurs */
+export const DELIVERIES_REPORT_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'ACCOUNTANT',
+];

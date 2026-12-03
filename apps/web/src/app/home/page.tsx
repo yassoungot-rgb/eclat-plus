@@ -6,11 +6,13 @@ import { BRAND_NAME, type AuthUserDto } from '@eclat-plus/shared';
 import { AppShell } from '@/components/AppShell';
 import {
   apiFetch,
+  canManageDeliveries,
   canReadCatalog,
   canReadCustomers,
   canReadOrders,
   getStoredToken,
   getStoredUser,
+  isCourier,
   type StockAlerts,
 } from '@/lib/api';
 
@@ -37,7 +39,7 @@ export default function HomePage() {
           {BRAND_NAME}
         </h1>
         <p className="mt-2 text-[var(--brand-muted)]">
-          Catalogue, stocks, clients et commandes — Phase 4
+          Catalogue, stocks, clients, commandes et livraisons — Phase 5
         </p>
       </header>
 
@@ -82,6 +84,22 @@ export default function HomePage() {
                 className="rounded-xl border border-[rgba(44,36,32,0.15)] bg-white/80 px-4 py-2 font-medium"
               >
                 Commandes
+              </Link>
+            )}
+            {canManageDeliveries(user) && (
+              <Link
+                href="/deliveries"
+                className="rounded-xl border border-[rgba(44,36,32,0.15)] bg-white/80 px-4 py-2 font-medium"
+              >
+                Livraisons
+              </Link>
+            )}
+            {isCourier(user) && (
+              <Link
+                href="/courier"
+                className="rounded-xl bg-[var(--brand-rose-deep)] px-4 py-2 font-medium text-white"
+              >
+                Mes courses
               </Link>
             )}
           </div>

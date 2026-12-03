@@ -153,6 +153,7 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'reports.read',
     'orders.read',
     'customers.read',
+    'deliveries.manage', // lecture + confirmation reversements (RBAC API via rôles)
   ],
 };
 
@@ -395,6 +396,208 @@ async function seedCatalog(superAdminId: string) {
   }
 }
 
+async function seedPhase5Demo(superAdminId: string, livreurId: string) {
+  const existing = await prisma.delivery.findFirst({
+    where: { notes: 'Seed démo Phase 5' },
+  });
+  if (existing) return;
+
+  const seqSetting = await prisma.setting.findUnique({
+    where: { key: 'orders.next_seq' },
+  });
+  let next =
+    seqSetting && typeof seqSetting.valueJson === 'number'
+      ? seqSetting.valueJson
+      : 1;
+
+  const serum = await prisma.product.findUnique({ where: { sku: 'SOI-VC-30' } });
+  const lipstick = await prisma.product.findUnique({
+    where: { sku: 'MAQ-RA-01' },
+  });
+  if (!serum || !lipstick) return;
+
+  // Assurer stock disponible pour réservation
+  if (serum.quantityOnHand - serum.quantityReserved < 2) {
+    await prisma.product.update({
+      where: { id: serum.id },
+      data: { quantityOnHand: serum.quantityOnHand + 10 },
+    });
+  }
+
+  const customer = await prisma.customer.findFirst({
+    where: { phone: '0707123456' },
+  });
+
+  const line = {
+    productId: serum.id,
+    productName: serum.name,
+    sku: serum.sku,
+    quantity: 1,
+    unitPrice: serum.salePrice,
+    discount: 0,
+    lineTotal: serum.salePrice,
+  };
+  const deliveryFee = 2000;
+  const total = line.lineTotal + deliveryFee;
+  const number = `ECLAT-${String(next).padStart(6, '0')}`;
+
+  const order = await prisma.order.create({
+    data: {
+      number,
+      source: OrderSource.TIKTOK_LIVE,
+      status: OrderStatus.READY_FOR_DELIVERY,
+      paymentStatus: PaymentStatus.UNPAID,
+      customerId: customer?.id,
+      customerName: customer?.name ?? 'Aminata Koné',
+      customerPhone: customer?.phone ?? '0707123456',
+      subtotal: line.lineTotal,
+      discountAmount: 0,
+      deliveryFee,
+      total,
+      notes: 'Seed démo Phase 5 — prête à affecter',
+      requiresDelivery: true,
+      deliveryAddress: 'Riviera Palmeraie, près station Total',
+      deliveryCity: 'Cocody',
+      deliveryDistrict: 'Riviera 2',
+      tiktokLiveId: 'live-eclat-demo',
+      confirmedAt: new Date(),
+      createdById: superAdminId,
+      items: { create: [line] },
+    },
+    include: { items: true },
+  });
+
+  // Réserver stock (commande déjà READY)
+  const product = await prisma.product.findUnique({ where: { id: serum.id } });
+  if (product) {
+    const prevR = product.quantityReserved;
+    await prisma.product.update({
+      where: { id: product.id },
+      data: { quantityReserved: prevR + 1 },
+    });
+    await prisma.stockReservation.create({
+      data: {
+        productId: product.id,
+        orderId: order.id,
+        orderItemId: order.items[0].id,
+        quantity: 1,
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.stockMovement.create({
+      data: {
+        productId: product.id,
+        type: StockMovementType.RESERVE,
+        quantity: 1,
+        previousOnHand: product.quantityOnHand,
+        newOnHand: product.quantityOnHand,
+        previousReserved: prevR,
+        newReserved: prevR + 1,
+        note: 'Réservation seed Phase 5',
+        orderId: order.id,
+        createdById: superAdminId,
+      },
+    });
+  }
+
+  await prisma.setting.upsert({
+    where: { key: 'orders.next_seq' },
+    create: { key: 'orders.next_seq', valueJson: next + 1 },
+    update: { valueJson: next + 1 },
+  });
+
+  // Seconde commande déjà affectée au livreur (OUT_FOR_DELIVERY)
+  next += 1;
+  const number2 = `ECLAT-${String(next).padStart(6, '0')}`;
+  const line2 = {
+    productId: lipstick.id,
+    productName: lipstick.name,
+    sku: lipstick.sku,
+    quantity: 1,
+    unitPrice: lipstick.salePrice,
+    discount: 0,
+    lineTotal: lipstick.salePrice,
+  };
+  const fee2 = 1500;
+  const order2 = await prisma.order.create({
+    data: {
+      number: number2,
+      source: OrderSource.PHONE,
+      status: OrderStatus.OUT_FOR_DELIVERY,
+      paymentStatus: PaymentStatus.UNPAID,
+      customerId: customer?.id,
+      customerName: 'Yves Kouassi',
+      customerPhone: '0505987654',
+      subtotal: line2.lineTotal,
+      discountAmount: 0,
+      deliveryFee: fee2,
+      total: line2.lineTotal + fee2,
+      notes: 'Seed démo Phase 5',
+      requiresDelivery: true,
+      deliveryAddress: 'Siporex, Yopougon',
+      deliveryCity: 'Yopougon',
+      deliveryDistrict: 'Siporex',
+      confirmedAt: new Date(),
+      createdById: superAdminId,
+      items: { create: [line2] },
+    },
+    include: { items: true },
+  });
+
+  const lip = await prisma.product.findUnique({ where: { id: lipstick.id } });
+  if (lip && lip.quantityOnHand - lip.quantityReserved >= 1) {
+    const prevR = lip.quantityReserved;
+    await prisma.product.update({
+      where: { id: lip.id },
+      data: { quantityReserved: prevR + 1 },
+    });
+    await prisma.stockReservation.create({
+      data: {
+        productId: lip.id,
+        orderId: order2.id,
+        orderItemId: order2.items[0].id,
+        quantity: 1,
+        status: 'ACTIVE',
+      },
+    });
+  }
+
+  const delivery = await prisma.delivery.create({
+    data: {
+      orderId: order2.id,
+      trackingCode: 'LIV-000001',
+      status: OrderStatus.OUT_FOR_DELIVERY,
+      address: 'Siporex, Yopougon',
+      city: 'Yopougon',
+      recipientName: 'Yves Kouassi',
+      recipientPhone: '0505987654',
+      deliveryFee: fee2,
+      notes: 'Seed démo Phase 5',
+    },
+  });
+
+  await prisma.deliveryAssignment.create({
+    data: {
+      deliveryId: delivery.id,
+      courierUserId: livreurId,
+      assignedById: superAdminId,
+      status: 'IN_PROGRESS',
+      acceptedAt: new Date(),
+    },
+  });
+
+  await prisma.setting.upsert({
+    where: { key: 'orders.next_seq' },
+    create: { key: 'orders.next_seq', valueJson: next + 1 },
+    update: { valueJson: next + 1 },
+  });
+  await prisma.setting.upsert({
+    where: { key: 'deliveries.next_seq' },
+    create: { key: 'deliveries.next_seq', valueJson: 2 },
+    update: { valueJson: 2 },
+  });
+}
+
 async function seedCustomersAndOrders(superAdminId: string) {
   const customers = [
     {
@@ -516,7 +719,7 @@ async function seedCustomersAndOrders(superAdminId: string) {
 }
 
 async function main() {
-  console.log('🌱 Seed ECLAT-PLUS Phase 4…');
+  console.log('🌱 Seed ECLAT-PLUS Phase 5…');
 
   for (const role of ROLES) {
     await prisma.role.upsert({
@@ -584,11 +787,20 @@ async function main() {
     roles: allRoles,
   });
 
-  await upsertUserWithRole({
+  const livreur = await upsertUserWithRole({
     username: process.env.SEED_DELIVERY_USERNAME?.trim() || 'livreur',
     password: process.env.SEED_DELIVERY_PASSWORD?.trim() || 'livreur123',
     name: 'Jean Livreur',
     email: 'livreur@eclat-plus.local',
+    roleCode: 'DELIVERY',
+    roles: allRoles,
+  });
+
+  await upsertUserWithRole({
+    username: process.env.SEED_DELIVERY2_USERNAME?.trim() || 'livreur2',
+    password: process.env.SEED_DELIVERY2_PASSWORD?.trim() || 'livreur123',
+    name: 'Mariam Livreuse',
+    email: 'livreur2@eclat-plus.local',
     roleCode: 'DELIVERY',
     roles: allRoles,
   });
@@ -599,6 +811,24 @@ async function main() {
     name: 'Awa Agent',
     email: 'vendeur@eclat-plus.local',
     roleCode: 'SALES_AGENT',
+    roles: allRoles,
+  });
+
+  await upsertUserWithRole({
+    username: process.env.SEED_ACCOUNTANT_USERNAME?.trim() || 'comptable',
+    password: process.env.SEED_ACCOUNTANT_PASSWORD?.trim() || 'comptable123',
+    name: 'Fatou Comptable',
+    email: 'comptable@eclat-plus.local',
+    roleCode: 'ACCOUNTANT',
+    roles: allRoles,
+  });
+
+  await upsertUserWithRole({
+    username: process.env.SEED_MANAGER_USERNAME?.trim() || 'gerant',
+    password: process.env.SEED_MANAGER_PASSWORD?.trim() || 'gerant123',
+    name: 'Koffi Gérant',
+    email: 'gerant@eclat-plus.local',
+    roleCode: 'MANAGER',
     roles: allRoles,
   });
 
@@ -627,12 +857,15 @@ async function main() {
 
   await seedCatalog(superAdmin.id);
   await seedCustomersAndOrders(superAdmin.id);
+  await seedPhase5Demo(superAdmin.id, livreur.id);
 
   console.log('✅ Seed terminé');
   console.log(`   Super Admin : ${username}`);
   console.log('   Stock Manager : stock (voir .env.example)');
   console.log('   Agent commercial : vendeur (voir .env.example)');
-  console.log('   Catalogue + clients / commande démo Phase 4');
+  console.log('   Livreurs : livreur / livreur2');
+  console.log('   Gérant : gerant · Comptable : comptable');
+  console.log('   Catalogue + clients / commandes / livraisons démo Phase 5');
   console.log('   Caisse : Caisse principale');
 }
 

@@ -61,10 +61,13 @@ Documenté uniquement dans [`.env.example`](./.env.example) (jamais de secrets c
 |----------|----------------|------|
 | `SEED_SUPERADMIN_USERNAME` / `PASSWORD` | `superadmin` / `super123` | SUPER_ADMIN |
 | `SEED_STOCK_USERNAME` / `PASSWORD` | `stock` / `stock123` | STOCK_MANAGER |
-| `SEED_DELIVERY_USERNAME` / `PASSWORD` | `livreur` / `livreur123` | DELIVERY (403 sur mouvements) |
+| `SEED_DELIVERY_USERNAME` / `PASSWORD` | `livreur` / `livreur123` | DELIVERY (espace courses web) |
+| `SEED_DELIVERY2_*` | `livreur2` / `livreur123` | 2ᵉ livreur démo |
 | `SEED_SALES_USERNAME` / `PASSWORD` | `vendeur` / `vendeur123` | SALES_AGENT (clients / commandes) |
+| `SEED_MANAGER_*` | `gerant` / `gerant123` | MANAGER |
+| `SEED_ACCOUNTANT_*` | `comptable` / `comptable123` | ACCOUNTANT (confirm. reversements) |
 
-Une caisse « Caisse principale » + catalogue cosmétiques CI + clients / commande démo Phase 4 sont créés au seed.
+Une caisse « Caisse principale » + catalogue CI + clients / commandes / livraisons démo Phase 5 sont créés au seed.
 
 ## Phase 3 — Catalogue & stocks
 
@@ -99,16 +102,16 @@ Couvre : création produit, entrée stock, sortie refusée si insuffisant, alert
 |----------|--------|
 | `pnpm dev` | API Nest + web Next en parallèle (Turbo) |
 | `pnpm build` | Build monorepo |
-| `pnpm test` | Tests API (auth + stock + commandes) |
+| `pnpm test` | Tests API (auth + stock + commandes + livraisons) |
 | `pnpm db:migrate:dev` | Migration interactive |
 | `pnpm db:seed` | Rejouer le seed |
 
 ## Structure
 
 ```text
-apps/api          NestJS — auth JWT, catalogue, stocks, clients, commandes, Swagger
-apps/web          Next.js — login + catalogue / stocks / clients / commandes
-packages/shared   Enums / helpers FCFA / stock / commandes
+apps/api          NestJS — auth JWT, catalogue, stocks, clients, commandes, livraisons, Swagger
+apps/web          Next.js — login + catalogue / stocks / clients / commandes / livraisons / espace livreur
+packages/shared   Enums / helpers FCFA / stock / commandes / livraisons
 prisma/           Schéma, migrations, seed
 legacy/           Ancien prototype (source migration)
 tooling/scripts/  Plan migration SQLite → Postgres
@@ -125,6 +128,7 @@ Voir [`tooling/scripts/migrate-from-legacy.md`](./tooling/scripts/migrate-from-l
 - CA = commandes **payées / livrées** seulement  
 - Une caisse / un magasin  
 - Acomptes : **tout-ou-rien**  
+- Reversement livreur : déclaration livreur + confirmation Gérant/Comptable/Admin  
 - Rôles : SUPER_ADMIN, ADMIN, MANAGER, SALES_AGENT, STOCK_MANAGER, DELIVERY, ACCOUNTANT  
 
 ## Phase 4 — Clients & commandes
@@ -135,6 +139,13 @@ Voir [`tooling/scripts/migrate-from-legacy.md`](./tooling/scripts/migrate-from-l
 - UI : `/customers`, `/orders` (+ création / détail)
 - Détails : Project store `docs/phase4-runbook.md`
 
-## Hors scope Phase 4
+## Phase 5 — Livraisons & livreurs
 
-Livraisons / affectation livreur, paiements multi-moyens complets, mobile Expo, clôture, rapports PDF.
+- API : `/deliveries` (affectation multi-commandes, transitions, collectes, reversements, rapport journalier) + `/courier` (missions smartphone)
+- Livrée → consomme réservation (`OUT`) ; échec + retour boutique → `RELEASE` / `RETURN` ; anti double sortie
+- UI : `/deliveries`, `/deliveries/[id]`, `/courier`, `/courier/[id]`
+- Détails : Project store `docs/phase5-runbook.md`
+
+## Hors scope Phase 5
+
+App Expo (Phase 8), clôture journalière complète (Phase 6), exports PDF/Excel, multi-caisses.
