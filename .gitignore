@@ -47,3 +47,6 @@ android/captures
 *.njsproj
 *.sln
 *.sw?
+
+.android-sdk/
+android/local.properties

@@ -9,11 +9,12 @@
     "dev:web": "cp index.capacitor.html index.html && vite --config vite.capacitor.config.ts",
     "dev:api": "tsx server/src/index.ts",
     "build": "next build && node scripts/migrate.mjs",
-    "build:vite": "cp index.capacitor.html index.html && tsc -b && vite build --config vite.capacitor.config.ts; rm -f index.html",
+    "build:vite": "cp index.capacitor.html index.html && vite build --config vite.capacitor.config.ts; rm -f index.html",
     "start": "NODE_ENV=production next start -H 0.0.0.0 -p ${PORT:-3000}",
     "preview": "vite preview",
     "cap:sync": "npm run build:vite && npx cap sync android",
-    "cap:open": "npx cap open android"
+    "cap:open": "npx cap open android",
+    "build:apk": "VITE_API_URL=${VITE_API_URL:-https://eclat-plus.apps.grok.bot} npm run build:vite && npx cap sync android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",
