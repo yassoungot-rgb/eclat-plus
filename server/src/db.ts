@@ -4,8 +4,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const dataDir = path.resolve(__dirname, '../../data')
-const dbPath = process.env.SQLITE_PATH || path.join(dataDir, 'eclat-plus.sqlite')
+
+/** Runtime data lives under server/.runtime (never under dist/ or a web-served folder). */
+export const runtimeDir = process.env.ECLAT_DATA_DIR
+  ? path.resolve(process.env.ECLAT_DATA_DIR)
+  : path.resolve(__dirname, '../.runtime')
+
+const dbPath = process.env.SQLITE_PATH || path.join(runtimeDir, 'eclat-plus.sqlite')
 
 fs.mkdirSync(path.dirname(dbPath), { recursive: true })
 

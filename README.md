@@ -25,9 +25,9 @@ Scripts utiles :
 | `npm start` | API prod (sert aussi `dist/`) |
 | `npm run cap:sync` | Build + sync Capacitor Android |
 
-### Comptes initiaux
+### Premier compte
 
-Au premier démarrage (base vide), des comptes de rôles sont créés avec des **mots de passe aléatoires** (hash bcrypt). Les identifiants locaux sont écrits une fois dans `data/seed-credentials.txt` (gitignored) et loggés dans la console API. Changez-les immédiatement en production.
+Aucun compte n’est pré-créé. Au premier lancement, l’écran de connexion propose la **création du Super Admin** (`POST /api/auth/setup`, mot de passe ≥ 10 caractères, hash bcrypt). Les autres rôles se créent ensuite via Utilisateurs.
 
 ### Variables d’environnement
 
@@ -36,11 +36,12 @@ Voir `.env.example` :
 ```bash
 PORT=3001
 VITE_API_URL=                 # vide = relative /api (proxy Vite ou même hôte)
-# Tunnel public actuel (éphémère) :
-# VITE_API_URL=https://eafaf42e44a408.app.lhr.life
+CORS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
+# ECLAT_DATA_DIR=             # défaut : server/.runtime (hors chemins web)
+# SQLITE_PATH=                # défaut : $ECLAT_DATA_DIR/eclat-plus.sqlite
 ```
 
-Base SQLite : `data/eclat-plus.sqlite` (créée au premier démarrage).
+Base SQLite : `server/.runtime/eclat-plus.sqlite` (hors `dist/` / non servi en static).
 
 ### HTTPS public (tunnel)
 

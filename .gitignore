@@ -15,12 +15,13 @@ dist-ssr
 .env.production
 .env.*.local
 
-# Runtime data
+# Runtime data (never commit; never under dist/)
 data/*.sqlite
 data/*.sqlite-*
 data/*.db
 data/*.db-*
 data/seed-credentials.txt
+server/.runtime/
 server/data/*.db
 server/data/*.db-*
 

@@ -4,19 +4,63 @@ import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { db, migrate } from './db.js'
-import { hashPassword, isHashedPassword, verifyPassword } from './passwords.js'
-import { seedIfEmpty } from './seed.js'
+import { hashPassword, verifyPassword } from './passwords.js'
+import { scrubPlaintextPasswords, seedIfEmpty } from './seed.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT || 3001)
-const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 14
+const TOKEN_TTL_MS = 1000 * 60 * 60 * 12 // 12h
+const CORS_ORIGINS = (process.env.CORS_ORIGINS || 'http://127.0.0.1:5173,http://localhost:5173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
 
 migrate()
 seedIfEmpty()
+scrubPlaintextPasswords()
 
 const app = express()
-app.use(cors({ origin: true, credentials: true }))
+app.use(
+  cors({
+    origin(origin, cb) {
+      // Same-origin / non-browser (no Origin header) OK; otherwise allowlist only.
+      if (!origin) return cb(null, true)
+      if (CORS_ORIGINS.includes(origin)) return cb(null, true)
+      return cb(null, false)
+    },
+    credentials: true,
+  }),
+)
 app.use(express.json({ limit: '8mb' }))
+
+// Never serve runtime DB / credentials paths as static files.
+app.use(['/data', '/server', '/.runtime'], (_req, res) => {
+  res.status(404).json({ error: 'Not found.' })
+})
+
+const loginAttempts = new Map<string, { count: number; resetAt: number }>()
+const LOGIN_WINDOW_MS = 15 * 60 * 1000
+const LOGIN_MAX = 20
+
+function clientKey(req: express.Request) {
+  return String(req.ip || req.socket.remoteAddress || 'unknown')
+}
+
+function rateLimitLogin(req: express.Request, res: express.Response): boolean {
+  const key = clientKey(req)
+  const nowMs = Date.now()
+  const row = loginAttempts.get(key)
+  if (!row || row.resetAt < nowMs) {
+    loginAttempts.set(key, { count: 1, resetAt: nowMs + LOGIN_WINDOW_MS })
+    return true
+  }
+  row.count += 1
+  if (row.count > LOGIN_MAX) {
+    res.status(429).json({ error: 'Trop de tentatives. Réessayez plus tard.' })
+    return false
+  }
+  return true
+}
 
 function now() {
   return new Date().toISOString()
@@ -220,6 +264,32 @@ function mapLivreur(r: Record<string, unknown>) {
   }
 }
 
+/** Minimal livreur fields for picking a carrier (no ID docs / photos / emergency PII). */
+function mapLivreurSummary(r: Record<string, unknown>) {
+  return {
+    id: r.id,
+    name: r.name,
+    birthDate: '',
+    residence: '',
+    contact1: '',
+    contact2: '',
+    idNumber: '',
+    licenseNumber: '',
+    activityStartDate: '',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    active: Boolean(r.active),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }
+}
+
+function mapProductForRole(r: Record<string, unknown>, includeCost: boolean) {
+  const p = mapProduct(r)
+  if (includeCost) return p
+  return { ...p, cost: 0 }
+}
+
 function mapMovement(r: Record<string, unknown>) {
   return {
     id: r.id,
@@ -262,7 +332,45 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'eclat-plus-api' })
 })
 
+app.get('/api/auth/setup-status', (_req, res) => {
+  const row = db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }
+  res.json({ needsSetup: row.c === 0 })
+})
+
+app.post('/api/auth/setup', (req, res) => {
+  if (!rateLimitLogin(req, res)) return
+  const row = db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }
+  if (row.c > 0) return res.status(403).json({ error: 'Installation déjà effectuée.' })
+  const name = String(req.body?.name || '').trim() || 'Super Admin'
+  const username = String(req.body?.username || '')
+    .trim()
+    .toLowerCase()
+  const password = String(req.body?.password || '')
+  if (!username || password.length < 10) {
+    return res.status(400).json({ error: 'Identifiant et mot de passe (10+ caractères) requis.' })
+  }
+  const t = now()
+  const id = newId('usr')
+  db.prepare(
+    `INSERT INTO users (id, name, username, password, role, livreur_id, active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'superadmin', NULL, 1, ?, ?)`,
+  ).run(id, name, username, hashPassword(password), t, t)
+  const token = randomBytes(32).toString('hex')
+  const expires = new Date(Date.now() + TOKEN_TTL_MS).toISOString()
+  db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(
+    token,
+    id,
+    t,
+    expires,
+  )
+  res.json({
+    token,
+    user: { id, name, username, role: 'superadmin' as const },
+  })
+})
+
 app.post('/api/auth/login', (req, res) => {
+  if (!rateLimitLogin(req, res)) return
   const username = String(req.body?.username || '')
     .trim()
     .toLowerCase()
@@ -274,15 +382,7 @@ app.post('/api/auth/login', (req, res) => {
   if (!user || !verifyPassword(password, stored)) {
     return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect.' })
   }
-  // Migrate legacy plaintext passwords to bcrypt on successful login.
-  if (!isHashedPassword(stored)) {
-    db.prepare('UPDATE users SET password = ?, updated_at = ? WHERE id = ?').run(
-      hashPassword(password),
-      now(),
-      user.id,
-    )
-  }
-  const token = randomBytes(24).toString('hex')
+  const token = randomBytes(32).toString('hex')
   const t = now()
   const expires = new Date(Date.now() + TOKEN_TTL_MS).toISOString()
   db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(
@@ -316,26 +416,43 @@ app.get('/api/auth/me', auth, (req, res) => {
 
 app.get('/api/bootstrap', auth, (req, res) => {
   const user = reqUser(req)
-  const products = (db.prepare('SELECT * FROM products ORDER BY name').all() as Record<string, unknown>[]).map(
-    mapProduct,
-  )
-  const sales = (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(
-    mapSale,
-  )
-  let deliveries = (
-    db.prepare('SELECT * FROM deliveries ORDER BY created_at DESC').all() as Record<string, unknown>[]
-  ).map(mapDelivery)
-  if (user.role === 'livreur') {
-    deliveries = user.livreurId
-      ? deliveries.filter((d) => d.carrierId === user.livreurId)
-      : []
+  const can = (modulePath: string) => roleHasModule(user.role, modulePath)
+  const includeCost = can('/stock') || can('/rapports')
+  const wantProducts = can('/stock') || can('/ventes') || can('/rapports')
+  const wantSales = can('/ventes') || can('/rapports')
+  const wantMovements = can('/stock') || can('/rapports')
+  const wantDeliveries = can('/livraisons')
+  const wantLivreursFull = can('/livreurs')
+  const wantLivreursSummary = can('/ventes') || can('/livraisons')
+
+  const products = wantProducts
+    ? (db.prepare('SELECT * FROM products ORDER BY name').all() as Record<string, unknown>[]).map((r) =>
+        mapProductForRole(r, includeCost),
+      )
+    : []
+  const sales = wantSales
+    ? (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(mapSale)
+    : []
+  let deliveries: ReturnType<typeof mapDelivery>[] = []
+  if (wantDeliveries) {
+    deliveries = (
+      db.prepare('SELECT * FROM deliveries ORDER BY created_at DESC').all() as Record<string, unknown>[]
+    ).map(mapDelivery)
+    if (user.role === 'livreur') {
+      deliveries = user.livreurId ? deliveries.filter((d) => d.carrierId === user.livreurId) : []
+    }
   }
-  const movements = (
-    db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[]
-  ).map(mapMovement)
-  const livreurs = (db.prepare('SELECT * FROM livreurs ORDER BY name').all() as Record<string, unknown>[]).map(
-    mapLivreur,
-  )
+  const movements = wantMovements
+    ? (db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(
+        mapMovement,
+      )
+    : []
+  const livreurRows = db.prepare('SELECT * FROM livreurs ORDER BY name').all() as Record<string, unknown>[]
+  const livreurs = wantLivreursFull
+    ? livreurRows.map(mapLivreur)
+    : wantLivreursSummary
+      ? livreurRows.map(mapLivreurSummary)
+      : []
   const canManageUsers = user.role === 'superadmin' || user.role === 'admin'
   const users = canManageUsers
     ? (db.prepare('SELECT * FROM users ORDER BY name').all() as Record<string, unknown>[]).map(mapUser)
@@ -745,9 +862,11 @@ app.post(
   })
 })
 
-app.get('/api/livreurs', auth, requireModule('/livreurs', '/ventes', '/livraisons'), (_req, res) => {
+app.get('/api/livreurs', auth, requireModule('/livreurs', '/ventes', '/livraisons'), (req, res) => {
+  const user = reqUser(req)
   const rows = db.prepare('SELECT * FROM livreurs ORDER BY name').all() as Record<string, unknown>[]
-  res.json({ livreurs: rows.map(mapLivreur) })
+  const full = roleHasModule(user.role, '/livreurs')
+  res.json({ livreurs: rows.map(full ? mapLivreur : mapLivreurSummary) })
 })
 
 app.post('/api/livreurs', auth, requireModule('/livreurs'), (req, res) => {
@@ -931,7 +1050,8 @@ app.put('/api/role-access', auth, requireRoles('admin'), (req, res) => {
 })
 
 const dist = path.resolve(__dirname, '../../dist')
-app.use(express.static(dist))
+// Only the Vite build output is public — never project root / data / server runtime.
+app.use(express.static(dist, { index: false, dotfiles: 'deny' }))
 app.get(/^(?!\/api).*/, (_req, res) => {
   res.sendFile(path.join(dist, 'index.html'), (err) => {
     if (err) res.status(404).json({ error: 'Frontend non buildé. Lancez npm run build.' })
