@@ -2,6 +2,5 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "buildCommand": "next build && node scripts/migrate.mjs",
-  "installCommand": "npm install",
-  "outputDirectory": null
+  "installCommand": "npm install"
 }
