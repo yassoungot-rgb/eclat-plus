@@ -358,6 +358,13 @@ app.post('/api/auth/login', (req, res) => {
     .trim()
     .toLowerCase()
   const password = String(req.body?.password || '')
+  const userCount = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c
+  if (userCount === 0) {
+    return res.status(503).json({
+      error:
+        'Aucun compte administrateur provisionné. Configurez BOOTSTRAP_ADMIN_PASSWORD (secret serveur) puis redémarrez / republiez.',
+    })
+  }
   const user = db
     .prepare('SELECT * FROM users WHERE lower(username) = ? AND active = 1')
     .get(username) as Record<string, unknown> | undefined
