@@ -5,66 +5,57 @@ Cible : PostgreSQL via Prisma (`prisma/schema.prisma`).
 
 ## Principe
 
-1. Phase 2 pose le schéma + seed (rôles, permissions, Super Admin, une caisse).
-2. **Phase 3** : le seed Prisma crée déjà un catalogue cosmétiques CI réaliste (catégories, marques, produits, mouvements IN initiaux) — suffisant pour démo boutique.
-3. Un script idempotent (Phase 3+) lit SQLite et écrit Postgres **sans écraser** le seed RBAC ni les SKU déjà présents.
+1. Appliquer migrations + **seed RBAC** (`pnpm db:migrate` puis `pnpm db:seed`).
+2. Le seed crée déjà un catalogue cosmétiques CI (SKU legacy repris) — suffisant pour démo.
+3. Le script `migrate-from-legacy.ts` importe **idempotemment** le surplus SQLite (skip SKU / username existants).
 4. Ne pas lancer l’API legacy en parallèle sur les mêmes ports.
 
-## Import legacy catalogue (optionnel)
+## Quand exécuter
 
-Les produits démo legacy (`legacy/server/src/seed.ts`) sont **déjà repris** dans `prisma/seed.ts` (mêmes SKU : `SOI-VC-30`, `COR-KAR-200`, …).
+| Situation | Action |
+|-----------|--------|
+| Pas de fichier SQLite | Rien à faire — le script affiche ce guide et quitte 0 |
+| Démo boutique | `pnpm db:seed` suffit |
+| Reprise d’une DB prototype remplie | Copier sous `legacy/data/eclat-plus.sqlite` puis lancer le script |
 
-Pour importer d’autres lignes depuis SQLite quand le fichier existe :
-
-```bash
-# Script prévu (idempotent, skip SKU existants)
-pnpm tsx tooling/scripts/migrate-from-legacy.ts --sqlite legacy/data/eclat-plus.sqlite --dry-run
-pnpm tsx tooling/scripts/migrate-from-legacy.ts --sqlite legacy/data/eclat-plus.sqlite --only=catalog
-```
-
-Mapping catalogue :
-
-| Legacy | Prisma |
-|--------|--------|
-| `products.category` (string) | `Category` (upsert name/slug) + `Product.categoryId` |
-| `products.brand` (string) | `Brand` (upsert name) + `Product.brandId` |
-| `products.quantity` | `quantityOnHand` + mouvement `IN` « import legacy » si stock > 0 |
-| `movements` | `StockMovement` (types `entrée`→`IN`, `sortie`→`OUT`, …) |
-
-Le script TypeScript complet reste à finaliser si une base SQLite legacy remplie doit être reprise en prod ; le seed Phase 3 couvre le besoin démo.
-
-## Mapping tables (indicatif)
-
-| Legacy (SQLite) | Cible Prisma | Notes |
-|-----------------|--------------|-------|
-| `users` | `User` + `UserRole` | Re-hasher si besoin ; mapper `superadmin`→`SUPER_ADMIN`, `admin`→`ADMIN`, `vendeur`→`SALES_AGENT`, `magasinier`→`STOCK_MANAGER`, `livreur`→`DELIVERY` |
-| `products` | `Product` (+ `Category`/`Brand` si présents) | Prix → Int FCFA ; stock → `quantityOnHand` |
-| `sales` / items JSON | `Order` + `OrderItem` | Sources à déduire ; numéros `ECLAT-######` à conserver si uniques |
-| `deliveries` | `Delivery` + `DeliveryAssignment` | Statuts à normaliser vers `OrderStatus` |
-| `stock_movements` | `StockMovement` | Types à mapper (`IN`/`OUT`/…) |
-| sessions token | — | Non migré ; JWT NestJS |
-
-## Script prévu
-
-`tooling/scripts/migrate-from-legacy.ts` (à implémenter quand le catalogue/commandes existent) :
+## Commandes
 
 ```bash
-# Prérequis : DATABASE_URL + chemin SQLite
-pnpm tsx tooling/scripts/migrate-from-legacy.ts --sqlite legacy/data/eclat-plus.sqlite --dry-run
-pnpm tsx tooling/scripts/migrate-from-legacy.ts --sqlite legacy/data/eclat-plus.sqlite
+# Prérequis
+cp .env.example .env   # DATABASE_URL + JWT_SECRET
+docker compose up -d postgres
+pnpm install
+pnpm db:migrate && pnpm db:seed
+
+# Dry-run (aucune écriture)
+pnpm tsx tooling/scripts/migrate-from-legacy.ts \
+  --sqlite legacy/data/eclat-plus.sqlite --dry-run
+
+# Catalogue uniquement
+pnpm tsx tooling/scripts/migrate-from-legacy.ts \
+  --sqlite legacy/data/eclat-plus.sqlite --only=catalog
+
+# Users (re-hash si mot de passe clair legacy ; sinon ChangeMe123)
+pnpm tsx tooling/scripts/migrate-from-legacy.ts \
+  --sqlite legacy/data/eclat-plus.sqlite --only=users
 ```
+
+## Mapping
+
+| Legacy (SQLite) | Prisma | Notes |
+|-----------------|--------|-------|
+| `products.category` | `Category` upsert | slug dérivé |
+| `products.brand` | `Brand` upsert | |
+| `products.quantity` | `quantityOnHand` + `StockMovement.IN` | note « import legacy » |
+| `users.role` | `User` + `UserRole` | `superadmin`→`SUPER_ADMIN`, `vendeur`→`SALES_AGENT`, … |
+| sessions token | — | Non migré (JWT Nest) |
 
 ## Ordre d’import
 
-1. Categories / Brands  
-2. Products  
-3. Users (hors Super Admin déjà seedé — skip si username existe)  
-4. Customers (si absents, créer depuis ventes)  
-5. Orders + OrderItems  
-6. Deliveries + assignments  
-7. Stock movements (rejouer ou snapshot onHand)  
-8. Vérifier totaux vs SQLite (comptages + sommes FCFA)
+1. Categories / Brands / Products (+ mouvements IN)  
+2. Users (hors comptes déjà seedés)  
+3. (Manuel / futur) Customers, Orders, Deliveries si schéma legacy compatible  
 
-## Hors scope immédiat
+## Hors scope script actuel
 
-Paiements CI détaillés, clôtures, réservations : reconstruire depuis les règles métier si données incomplètes.
+Paiements CI détaillés, clôtures, réservations : reconstruire via les règles métier si données incomplètes.

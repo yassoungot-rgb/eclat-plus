@@ -212,6 +212,21 @@ export function canPayPurchases(user: AuthUserDto | null): boolean {
   ]);
 }
 
+/** Lecture utilisateurs (Admin / Gérant / Super Admin) */
+export function canReadUsers(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, ['SUPER_ADMIN', 'ADMIN', 'MANAGER']);
+}
+
+/** Création / désactivation / rôles */
+export function canManageUsers(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, ['SUPER_ADMIN', 'ADMIN']);
+}
+
+/** Journal d’audit */
+export function canReadAudit(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, ['SUPER_ADMIN', 'ADMIN']);
+}
+
 async function throwApiError(res: Response): Promise<never> {
   const body = (await res.json().catch(() => null)) as {
     message?: string | string[];

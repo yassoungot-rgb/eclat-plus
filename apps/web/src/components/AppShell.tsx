@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react';
 import { BRAND_NAME, type AuthUserDto } from '@eclat-plus/shared';
 import {
   canManageDeliveries,
+  canManageUsers,
+  canReadAudit,
   canReadCatalog,
   canReadCustomers,
   canReadDashboard,
@@ -14,6 +16,7 @@ import {
   canReadPurchases,
   canReadReports,
   canReadSuppliers,
+  canReadUsers,
   canViewDeliveryReports,
   clearSession,
   fetchMe,
@@ -47,6 +50,12 @@ const NAV: NavItem[] = [
   { href: '/finance/expenses', label: 'Dépenses', show: canReadFinance },
   { href: '/finance/closings', label: 'Clôtures', show: canReadFinance },
   { href: '/reports', label: 'Rapports', show: canReadReports },
+  {
+    href: '/users',
+    label: 'Utilisateurs',
+    show: (u) => canReadUsers(u) || canManageUsers(u),
+  },
+  { href: '/audit', label: 'Audit', show: canReadAudit },
   { href: '/courier', label: 'Mes courses', show: isCourier },
 ];
 

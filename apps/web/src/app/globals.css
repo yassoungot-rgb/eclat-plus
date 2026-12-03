@@ -1,13 +1,17 @@
 @import "tailwindcss";
 
 :root {
+  /* Charte ECLAT-PLUS — rose poudré / beige / crème / doré */
   --brand-rose: #e8b4b8;
   --brand-rose-deep: #c97b84;
+  --brand-rose-soft: #f3d6d9;
   --brand-beige: #f3ebe3;
   --brand-cream: #faf6f1;
   --brand-gold: #b8943f;
+  --brand-gold-soft: #d4bc7a;
   --brand-ink: #2c2420;
   --brand-muted: #6b5b54;
+  /* Anciennes teintes corail/menthe volontairement absentes */
 }
 
 html,
@@ -20,7 +24,8 @@ body {
   color: var(--brand-ink);
   background:
     radial-gradient(1200px 600px at 10% -10%, rgba(232, 180, 184, 0.45), transparent 55%),
-    radial-gradient(900px 500px at 100% 0%, rgba(184, 148, 63, 0.18), transparent 50%),
+    radial-gradient(900px 500px at 100% 0%, rgba(184, 148, 63, 0.2), transparent 50%),
+    radial-gradient(700px 400px at 50% 100%, rgba(243, 214, 217, 0.35), transparent 55%),
     linear-gradient(165deg, var(--brand-cream) 0%, var(--brand-beige) 55%, #efe4d8 100%);
   font-family: "Manrope", "Segoe UI", sans-serif;
 }
@@ -28,4 +33,9 @@ body {
 .brand-display {
   font-family: "Fraunces", Georgia, serif;
   letter-spacing: 0.02em;
+  color: var(--brand-ink);
+}
+
+.brand-accent {
+  color: var(--brand-gold);
 }

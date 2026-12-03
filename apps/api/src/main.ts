@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -8,6 +9,13 @@ async function bootstrap() {
 
   const prefix = process.env.API_PREFIX || 'api/v1';
   app.setGlobalPrefix(prefix);
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
 
   app.enableCors({
     origin: process.env.CORS_ORIGIN?.split(',').map((s) => s.trim()) ?? true,
@@ -19,18 +27,26 @@ async function bootstrap() {
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      transformOptions: { enableImplicitConversion: true },
     }),
   );
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('ECLAT-PLUS API')
     .setDescription(
-      'API de gestion boutique cosmétique ECLAT-PLUS (Côte d’Ivoire). Montants en FCFA entiers.',
+      [
+        'API de gestion boutique cosmétique ECLAT-PLUS (Côte d’Ivoire). Montants en FCFA entiers.',
+        '',
+        'Auth V1 : JWT access pur (pas de refresh / table sessions). Durée : JWT_EXPIRES_IN (défaut 8h).',
+        'Logout = audit uniquement ; révocation immédiate via désactivation utilisateur (`isActive=false`).',
+      ].join('\n'),
     )
-    .setVersion('0.7.0')
+    .setVersion('1.0.0')
     .addBearerAuth()
     .addTag('auth')
     .addTag('health')
+    .addTag('users')
+    .addTag('audit')
     .addTag('categories')
     .addTag('brands')
     .addTag('products')
@@ -39,6 +55,8 @@ async function bootstrap() {
     .addTag('orders')
     .addTag('finance')
     .addTag('reports')
+    .addTag('suppliers')
+    .addTag('purchases')
     .build();
 
   const document = SwaggerModule.createDocument(app, swaggerConfig);
