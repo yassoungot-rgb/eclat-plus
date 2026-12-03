@@ -631,8 +631,8 @@ app.post('/api/sales', auth, requireModule('/ventes'), (req, res) => {
       withDelivery ? 1 : 0,
       body.customerName?.trim() || null,
       body.note?.trim() || null,
-      body.sellerId || user.id,
-      body.sellerName?.trim() || user.name,
+      user.id,
+      user.name,
       t,
       withDelivery ? null : t,
       withDelivery ? null : user.id,
@@ -1012,6 +1012,9 @@ app.patch('/api/users/:id', auth, requireRoles('admin'), (req, res) => {
     | Record<string, unknown>
     | undefined
   if (!existing) return res.status(404).json({ error: 'Utilisateur introuvable.' })
+  if (existing.role === 'superadmin' && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Seul un Super Admin peut modifier un Super Admin.' })
+  }
   const p = req.body || {}
   const nextRole = p.role ?? existing.role
   if (nextRole === 'superadmin' && actor.role !== 'superadmin') {
@@ -1046,6 +1049,13 @@ app.delete('/api/users/:id', auth, requireRoles('admin'), (req, res) => {
   const actor = reqUser(req)
   if (actor.id === req.params.id) {
     return res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte.' })
+  }
+  const target = db.prepare('SELECT id, role FROM users WHERE id = ?').get(req.params.id) as
+    | { id: string; role: string }
+    | undefined
+  if (!target) return res.status(404).json({ error: 'Utilisateur introuvable.' })
+  if (target.role === 'superadmin' && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Seul un Super Admin peut supprimer un Super Admin.' })
   }
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(req.params.id)
   db.prepare('DELETE FROM users WHERE id = ?').run(req.params.id)

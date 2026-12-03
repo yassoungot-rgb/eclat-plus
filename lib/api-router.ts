@@ -97,20 +97,24 @@ function formatSaleNumber(n: number) {
   return `ECLAT-${String(n).padStart(6, '0')}`
 }
 
+/** Prefer platform / rightmost proxy hop — leftmost X-Forwarded-For is client-spoofable. */
 function clientKey(request: Request) {
+  const vercel = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim()
+  if (vercel) return `ip:${vercel}`
+  const realIp = request.headers.get('x-real-ip')?.trim()
+  if (realIp) return `ip:${realIp}`
   const forwarded = request.headers.get('x-forwarded-for')
   if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim()
-    if (first) return first
+    const parts = forwarded
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (parts.length) return `ip:${parts[parts.length - 1]}`
   }
-  const realIp = request.headers.get('x-real-ip')?.trim()
-  if (realIp) return realIp
-  return 'unknown'
+  return 'ip:unknown'
 }
 
-async function rateLimitLogin(request: Request): Promise<Response | null> {
-  const key = clientKey(request)
-  const nowMs = Date.now()
+async function bumpLoginAttempt(key: string, nowMs: number): Promise<boolean> {
   const row = await sqlOne<{ key: string; count: number; reset_at: string | number }>(
     'SELECT key, count, reset_at FROM login_attempts WHERE key = $1',
     [key],
@@ -122,12 +126,20 @@ async function rateLimitLogin(request: Request): Promise<Response | null> {
        ON CONFLICT (key) DO UPDATE SET count = EXCLUDED.count, reset_at = EXCLUDED.reset_at`,
       [key, 1, nowMs + LOGIN_WINDOW_MS],
     )
-    return null
+    return true
   }
   const nextCount = Number(row.count) + 1
   await sql('UPDATE login_attempts SET count = $1 WHERE key = $2', [nextCount, key])
-  if (nextCount > LOGIN_MAX) {
-    return json(429, { error: 'Trop de tentatives. Réessayez plus tard.' })
+  return nextCount <= LOGIN_MAX
+}
+
+/** Throttle by trusted IP and by username so spoofed XFF cannot reset the counter. */
+async function rateLimitLogin(request: Request, username: string): Promise<Response | null> {
+  const nowMs = Date.now()
+  const keys = [clientKey(request), `user:${username || '_'}`]
+  for (const key of keys) {
+    const ok = await bumpLoginAttempt(key, nowMs)
+    if (!ok) return json(429, { error: 'Trop de tentatives. Réessayez plus tard.' })
   }
   return null
 }
@@ -352,14 +364,33 @@ function matchPath(pathname: string, pattern: string): Record<string, string> | 
   return params
 }
 
+const MAX_JSON_BODY_BYTES = 256 * 1024
+const MAX_PHOTO_CHARS = 120_000
+
 async function readJsonBody(request: Request): Promise<unknown> {
+  const declared = Number(request.headers.get('content-length') || 0)
+  if (declared > MAX_JSON_BODY_BYTES) {
+    throw Object.assign(new Error('Payload too large'), { status: 413 })
+  }
   const text = await request.text()
+  if (text.length > MAX_JSON_BODY_BYTES) {
+    throw Object.assign(new Error('Payload too large'), { status: 413 })
+  }
   if (!text) return {}
   try {
     return JSON.parse(text)
   } catch {
     throw Object.assign(new Error('Invalid JSON'), { status: 400 })
   }
+}
+
+function clipPhotoField(value: unknown): string | null {
+  if (value == null || value === '') return null
+  const s = String(value)
+  if (s.length > MAX_PHOTO_CHARS) {
+    throw Object.assign(new Error('Photo trop volumineuse.'), { status: 413 })
+  }
+  return s
 }
 
 function requireModule(user: AuthUser, roleAccess: Record<string, string[]>, ...modulePaths: string[]) {
@@ -430,17 +461,17 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
     // ——— Auth login (public) ———
     if (method === 'POST' && pathname === '/api/auth/login') {
-      const limited = await rateLimitLogin(request)
-      if (limited) {
-        const headers = new Headers(limited.headers)
-        securityHeaders(headers, origin)
-        return new Response(limited.body, { status: limited.status, headers })
-      }
       const body = (await readJsonBody(request)) as Record<string, unknown>
       const username = String(body?.username || '')
         .trim()
         .toLowerCase()
       const password = String(body?.password || '')
+      const limited = await rateLimitLogin(request, username)
+      if (limited) {
+        const headers = new Headers(limited.headers)
+        securityHeaders(headers, origin)
+        return new Response(limited.body, { status: limited.status, headers })
+      }
       const userCount = Number(
         (await sqlOne<{ c: string | number }>('SELECT COUNT(*)::int AS c FROM users'))?.c || 0,
       )
@@ -732,8 +763,8 @@ export async function handleApiRequest(request: Request): Promise<Response> {
             withDelivery ? 1 : 0,
             typeof body.customerName === 'string' ? body.customerName.trim() || null : null,
             typeof body.note === 'string' ? body.note.trim() || null : null,
-            body.sellerId || authed.id,
-            typeof body.sellerName === 'string' ? body.sellerName.trim() || authed.name : authed.name,
+            authed.id,
+            authed.name,
             t,
             withDelivery ? null : t,
             withDelivery ? null : authed.id,
@@ -1051,10 +1082,10 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         contact2: String(p.contact2 || ''),
         id_number: String(p.idNumber || ''),
         license_number: String(p.licenseNumber || ''),
-        id_photo_recto: p.idPhotoRecto || null,
-        id_photo_verso: p.idPhotoVerso || null,
-        license_photo_recto: p.licensePhotoRecto || null,
-        license_photo_verso: p.licensePhotoVerso || null,
+        id_photo_recto: clipPhotoField(p.idPhotoRecto),
+        id_photo_verso: clipPhotoField(p.idPhotoVerso),
+        license_photo_recto: clipPhotoField(p.licensePhotoRecto),
+        license_photo_verso: clipPhotoField(p.licensePhotoVerso),
         activity_start_date: String(p.activityStartDate || ''),
         emergency_contact_name: String(p.emergencyContactName || ''),
         emergency_contact_phone: String(p.emergencyContactPhone || ''),
@@ -1111,12 +1142,18 @@ export async function handleApiRequest(request: Request): Promise<Response> {
           contact2: p.contact2 !== undefined ? String(p.contact2) : existing.contact2,
           id_number: p.idNumber !== undefined ? String(p.idNumber) : existing.id_number,
           license_number: p.licenseNumber !== undefined ? String(p.licenseNumber) : existing.license_number,
-          id_photo_recto: p.idPhotoRecto !== undefined ? p.idPhotoRecto : existing.id_photo_recto,
-          id_photo_verso: p.idPhotoVerso !== undefined ? p.idPhotoVerso : existing.id_photo_verso,
+          id_photo_recto:
+            p.idPhotoRecto !== undefined ? clipPhotoField(p.idPhotoRecto) : existing.id_photo_recto,
+          id_photo_verso:
+            p.idPhotoVerso !== undefined ? clipPhotoField(p.idPhotoVerso) : existing.id_photo_verso,
           license_photo_recto:
-            p.licensePhotoRecto !== undefined ? p.licensePhotoRecto : existing.license_photo_recto,
+            p.licensePhotoRecto !== undefined
+              ? clipPhotoField(p.licensePhotoRecto)
+              : existing.license_photo_recto,
           license_photo_verso:
-            p.licensePhotoVerso !== undefined ? p.licensePhotoVerso : existing.license_photo_verso,
+            p.licensePhotoVerso !== undefined
+              ? clipPhotoField(p.licensePhotoVerso)
+              : existing.license_photo_verso,
           activity_start_date:
             p.activityStartDate !== undefined ? String(p.activityStartDate) : existing.activity_start_date,
           emergency_contact_name:
@@ -1233,10 +1270,24 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         if (denied) return withCors(denied, origin)
         const existing = await sqlOne<Record<string, unknown>>('SELECT * FROM users WHERE id = $1', [params.id])
         if (!existing) return respond(404, { error: 'Utilisateur introuvable.' })
+        if (existing.role === 'superadmin' && authed.role !== 'superadmin') {
+          return respond(403, { error: 'Seul un Super Admin peut modifier un Super Admin.' })
+        }
         const p = (await readJsonBody(request)) as Record<string, unknown>
         const nextRole = p.role ?? existing.role
         if (nextRole === 'superadmin' && authed.role !== 'superadmin') {
           return respond(403, { error: 'Seul un Super Admin peut attribuer ce rôle.' })
+        }
+        if (existing.role === 'superadmin' && nextRole !== 'superadmin' && authed.role === 'superadmin') {
+          // Allow self-guard: never leave zero superadmins via accidental demotion of last one.
+          const count = Number(
+            (await sqlOne<{ c: string | number }>(
+              `SELECT COUNT(*)::int AS c FROM users WHERE role = 'superadmin' AND active = 1`,
+            ))?.c || 0,
+          )
+          if (count <= 1) {
+            return respond(400, { error: 'Impossible de rétrograder le dernier Super Admin.' })
+          }
         }
         if (p.password) {
           const policyError = validatePasswordPolicy(String(p.password))
@@ -1279,6 +1330,23 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         if (denied) return withCors(denied, origin)
         if (authed.id === params.id) {
           return respond(400, { error: 'Vous ne pouvez pas supprimer votre propre compte.' })
+        }
+        const target = await sqlOne<Record<string, unknown>>('SELECT id, role FROM users WHERE id = $1', [
+          params.id,
+        ])
+        if (!target) return respond(404, { error: 'Utilisateur introuvable.' })
+        if (target.role === 'superadmin' && authed.role !== 'superadmin') {
+          return respond(403, { error: 'Seul un Super Admin peut supprimer un Super Admin.' })
+        }
+        if (target.role === 'superadmin') {
+          const count = Number(
+            (await sqlOne<{ c: string | number }>(
+              `SELECT COUNT(*)::int AS c FROM users WHERE role = 'superadmin' AND active = 1`,
+            ))?.c || 0,
+          )
+          if (count <= 1) {
+            return respond(400, { error: 'Impossible de supprimer le dernier Super Admin.' })
+          }
         }
         await sql('DELETE FROM sessions WHERE user_id = $1', [params.id])
         await sql('DELETE FROM users WHERE id = $1', [params.id])
@@ -1328,8 +1396,12 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     return respond(404, { error: 'Not found.' })
   } catch (error) {
     const status = (error as { status?: number })?.status
+    const message = (error as { message?: string })?.message
+    if (status === 413) {
+      return respond(413, { error: message || 'Payload trop volumineux.' })
+    }
     if (status === 400) {
-      return respond(400, { error: 'Requête invalide.' })
+      return respond(400, { error: message || 'Requête invalide.' })
     }
     console.error('API error', error)
     return respond(500, { error: 'Erreur serveur.' })
