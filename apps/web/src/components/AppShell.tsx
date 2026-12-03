@@ -8,6 +8,8 @@ import {
   canManageDeliveries,
   canReadCatalog,
   canReadCustomers,
+  canReadDashboard,
+  canReadFinance,
   canReadOrders,
   canViewDeliveryReports,
   clearSession,
@@ -22,6 +24,7 @@ type NavItem = { href: string; label: string; show: (u: AuthUserDto) => boolean 
 
 const NAV: NavItem[] = [
   { href: '/home', label: 'Accueil', show: () => true },
+  { href: '/dashboard', label: 'Tableau de bord', show: canReadDashboard },
   { href: '/products', label: 'Produits', show: canReadCatalog },
   { href: '/categories', label: 'Catégories', show: canReadCatalog },
   { href: '/brands', label: 'Marques', show: canReadCatalog },
@@ -34,6 +37,10 @@ const NAV: NavItem[] = [
     label: 'Livraisons',
     show: (u) => canManageDeliveries(u) || canViewDeliveryReports(u),
   },
+  { href: '/finance', label: 'Caisse', show: canReadFinance },
+  { href: '/finance/payments', label: 'Encaissements', show: canReadFinance },
+  { href: '/finance/expenses', label: 'Dépenses', show: canReadFinance },
+  { href: '/finance/closings', label: 'Clôtures', show: canReadFinance },
   { href: '/courier', label: 'Mes courses', show: isCourier },
 ];
 

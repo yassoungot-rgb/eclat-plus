@@ -97,6 +97,7 @@ export const PAYMENT_METHODS = [
   'MTN_MONEY',
   'MOOV_MONEY',
   'BANK_TRANSFER',
+  'OTHER',
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
@@ -108,7 +109,41 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   MTN_MONEY: 'MTN Money',
   MOOV_MONEY: 'Moov Money',
   BANK_TRANSFER: 'Virement',
+  OTHER: 'Autre',
 };
+
+export const PAYMENT_KINDS = [
+  'SALE_RECEIPT',
+  'DELIVERY_COLLECT',
+  'COURIER_REMITTANCE',
+  'OTHER',
+] as const;
+export type PaymentKind = (typeof PAYMENT_KINDS)[number];
+
+export const CASH_TX_TYPES = [
+  'OPENING',
+  'IN',
+  'OUT',
+  'REMITTANCE',
+  'CLOSING_ADJUST',
+] as const;
+export type CashTxType = (typeof CASH_TX_TYPES)[number];
+
+export const CLOSING_STATUSES = ['DRAFT', 'CLOSED'] as const;
+export type ClosingStatus = (typeof CLOSING_STATUSES)[number];
+
+/** Catégories de dépenses seed V1 (noms FR) */
+export const EXPENSE_CATEGORY_NAMES = [
+  'Achats',
+  'Transport',
+  'Livraison',
+  'Salaires',
+  'Loyer',
+  'Électricité',
+  'Eau',
+  'Communication',
+  'Autres',
+] as const;
 
 /** Aligné sur Prisma `StockMovementType` */
 export const STOCK_MOVEMENT_TYPES = [

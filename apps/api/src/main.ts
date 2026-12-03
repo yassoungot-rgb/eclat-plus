@@ -27,7 +27,7 @@ async function bootstrap() {
     .setDescription(
       'API de gestion boutique cosmétique ECLAT-PLUS (Côte d’Ivoire). Montants en FCFA entiers.',
     )
-    .setVersion('0.4.0')
+    .setVersion('0.6.0')
     .addBearerAuth()
     .addTag('auth')
     .addTag('health')
@@ -37,6 +37,7 @@ async function bootstrap() {
     .addTag('stock')
     .addTag('customers')
     .addTag('orders')
+    .addTag('finance')
     .build();
 
   const document = SwaggerModule.createDocument(app, swaggerConfig);
