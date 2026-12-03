@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { ROLE_LABELS } from '../lib/roles'
 
 export function Login() {
   const { user, login, homePath, loading } = useAuth()
@@ -44,30 +43,6 @@ export function Login() {
         <button type="submit" className="btn btn-primary login-submit" disabled={busy}>
           {busy ? 'Connexion…' : 'Se connecter'}
         </button>
-        <div className="login-demos">
-          <p className="muted">Comptes démo</p>
-          <ul>
-            {(['superadmin', 'admin', 'vendeur', 'stock', 'livreur'] as const).map((u) => (
-              <li key={u}>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    setUsername(u === 'stock' ? 'stock' : u)
-                    setPassword(u === 'stock' ? 'stock123' : `${u}123`)
-                  }}
-                >
-                  {u} / {u === 'stock' ? 'stock123' : `${u}123`}
-                  <strong>
-                    {ROLE_LABELS[
-                      u === 'stock' ? 'magasinier' : u === 'admin' ? 'admin' : (u as keyof typeof ROLE_LABELS)
-                    ]}
-                  </strong>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
       </form>
     </div>
   )

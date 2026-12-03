@@ -20,6 +20,7 @@ data/*.sqlite
 data/*.sqlite-*
 data/*.db
 data/*.db-*
+data/seed-credentials.txt
 server/data/*.db
 server/data/*.db-*
 

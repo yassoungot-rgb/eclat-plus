@@ -1,7 +1,13 @@
 import { randomBytes } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { db } from './db.js'
+import { hashPassword, randomPassword } from './passwords.js'
 
 const DEMO_LIVREUR_ID = 'liv_jean'
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const credentialsPath = path.resolve(__dirname, '../../data/seed-credentials.txt')
 
 function id(prefix: string) {
   return `${prefix}_${randomBytes(4).toString('hex')}`
@@ -26,13 +32,20 @@ export function seedIfEmpty() {
     VALUES (@id, @name, @username, @password, @role, @livreur_id, 1, @t, @t)
   `)
 
-  const users = [
-    { id: 'usr_super', name: 'Super Admin ECLAT', username: 'superadmin', password: 'super123', role: 'superadmin', livreur_id: null },
-    { id: 'usr_admin', name: 'Yassoungo', username: 'admin', password: 'admin123', role: 'admin', livreur_id: null },
-    { id: 'usr_vendeur', name: 'Awa Vendeur', username: 'vendeur', password: 'vendeur123', role: 'vendeur', livreur_id: null },
-    { id: 'usr_magasin', name: 'Koffi Stock', username: 'stock', password: 'stock123', role: 'magasinier', livreur_id: null },
-    { id: 'usr_livreur', name: 'Jean Livreur', username: 'livreur', password: 'livreur123', role: 'livreur', livreur_id: DEMO_LIVREUR_ID },
+  const seedUsers = [
+    { id: 'usr_super', name: 'Super Admin ECLAT', username: 'superadmin', role: 'superadmin', livreur_id: null as string | null },
+    { id: 'usr_admin', name: 'Yassoungo', username: 'admin', role: 'admin', livreur_id: null },
+    { id: 'usr_vendeur', name: 'Awa Vendeur', username: 'vendeur', role: 'vendeur', livreur_id: null },
+    { id: 'usr_magasin', name: 'Koffi Stock', username: 'stock', role: 'magasinier', livreur_id: null },
+    { id: 'usr_livreur', name: 'Jean Livreur', username: 'livreur', role: 'livreur', livreur_id: DEMO_LIVREUR_ID },
   ]
+
+  const plainPasswords: { username: string; password: string; role: string }[] = []
+  const users = seedUsers.map((u) => {
+    const password = randomPassword()
+    plainPasswords.push({ username: u.username, password, role: u.role })
+    return { ...u, password: hashPassword(password) }
+  })
 
   const insertAccess = db.prepare('INSERT INTO role_access (role, route) VALUES (?, ?)')
   const insertLivreur = db.prepare(`
@@ -85,4 +98,14 @@ export function seedIfEmpty() {
   })
 
   tx()
+
+  const lines = [
+    '# Generated on first empty DB seed — do not commit. Local/dev only.',
+    `# ${new Date().toISOString()}`,
+    ...plainPasswords.map((p) => `${p.username}\t${p.password}\t${p.role}`),
+    '',
+  ]
+  fs.mkdirSync(path.dirname(credentialsPath), { recursive: true })
+  fs.writeFileSync(credentialsPath, lines.join('\n'), { mode: 0o600 })
+  console.log(`ECLAT PLUS: comptes initiaux créés. Identifiants (local) → ${credentialsPath}`)
 }

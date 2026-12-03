@@ -25,15 +25,9 @@ Scripts utiles :
 | `npm start` | API prod (sert aussi `dist/`) |
 | `npm run cap:sync` | Build + sync Capacitor Android |
 
-### Comptes démo
+### Comptes initiaux
 
-| Identifiant | Mot de passe | Rôle |
-|-------------|--------------|------|
-| `superadmin` | `super123` | Super Admin (annulation ventes) |
-| `admin` | `admin123` | Admin |
-| `vendeur` | `vendeur123` | Vendeur |
-| `stock` | `stock123` | Magasinier |
-| `livreur` | `livreur123` | Livreur (Jean) |
+Au premier démarrage (base vide), des comptes de rôles sont créés avec des **mots de passe aléatoires** (hash bcrypt). Les identifiants locaux sont écrits une fois dans `data/seed-credentials.txt` (gitignored) et loggés dans la console API. Changez-les immédiatement en production.
 
 ### Variables d’environnement
 
