@@ -1,7 +1,18 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, StockMovementType } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
+
+function slugify(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}
 
 const ROLES: Array<{
   code: string;
@@ -56,8 +67,10 @@ const PERMISSIONS: Array<{ code: string; module: string; description: string }> 
     { code: 'orders.cancel', module: 'orders', description: 'Annuler une commande' },
     { code: 'deliveries.manage', module: 'deliveries', description: 'Gérer les livraisons' },
     { code: 'deliveries.run', module: 'deliveries', description: 'Exécuter missions livreur' },
-    { code: 'stock.read', module: 'stock', description: 'Voir le stock' },
-    { code: 'stock.adjust', module: 'stock', description: 'Ajuster le stock' },
+    { code: 'catalog.read', module: 'catalog', description: 'Voir catégories / marques / produits' },
+    { code: 'catalog.manage', module: 'catalog', description: 'CRUD catalogue' },
+    { code: 'stock.read', module: 'stock', description: 'Voir le stock et alertes' },
+    { code: 'stock.adjust', module: 'stock', description: 'Mouvements IN/OUT/ADJUSTMENT' },
     { code: 'finance.read', module: 'finance', description: 'Voir caisse / finances' },
     { code: 'finance.close_day', module: 'finance', description: 'Clôturer la journée' },
     { code: 'reports.read', module: 'reports', description: 'Consulter les rapports' },
@@ -65,7 +78,7 @@ const PERMISSIONS: Array<{ code: string; module: string; description: string }> 
     { code: 'settings.manage', module: 'settings', description: 'Paramètres boutique' },
   ];
 
-/** Permissions de base par rôle (Phase 2 — matrix minimale) */
+/** Permissions de base par rôle (Phase 3) */
 const ROLE_PERMISSION_MAP: Record<string, string[]> = {
   SUPER_ADMIN: PERMISSIONS.map((p) => p.code),
   ADMIN: [
@@ -77,6 +90,8 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'orders.read',
     'orders.cancel',
     'deliveries.manage',
+    'catalog.read',
+    'catalog.manage',
     'stock.read',
     'stock.adjust',
     'finance.read',
@@ -92,6 +107,8 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'orders.read',
     'orders.cancel',
     'deliveries.manage',
+    'catalog.read',
+    'catalog.manage',
     'stock.read',
     'finance.read',
     'finance.close_day',
@@ -102,10 +119,13 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'orders.create',
     'orders.read',
     'deliveries.manage',
+    'catalog.read',
     'stock.read',
   ],
   STOCK_MANAGER: [
     'auth.login',
+    'catalog.read',
+    'catalog.manage',
     'stock.read',
     'stock.adjust',
     'orders.read',
@@ -120,8 +140,247 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
   ],
 };
 
+/** Catalogue démo CI (aligné legacy + enrichi) */
+const SEED_CATEGORIES = [
+  'Soins visage',
+  'Corps',
+  'Maquillage',
+  'Parfum',
+  'Cheveux',
+];
+
+const SEED_BRANDS = ['Éclait Lab', 'Baobab Soft', 'Glow CI', 'AfroCare'];
+
+const SEED_PRODUCTS: Array<{
+  sku: string;
+  name: string;
+  brand: string;
+  category: string;
+  salePrice: number;
+  costPrice: number;
+  quantity: number;
+  low: number;
+  unit: string;
+  description: string;
+}> = [
+  {
+    sku: 'SOI-VC-30',
+    name: 'Sérum Vitamine C Éclat',
+    brand: 'Éclait Lab',
+    category: 'Soins visage',
+    salePrice: 18500,
+    costPrice: 9200,
+    quantity: 24,
+    low: 8,
+    unit: 'flacon',
+    description: 'Sérum éclaircissant 30 ml — best-seller Abidjan',
+  },
+  {
+    sku: 'COR-KAR-200',
+    name: 'Crème hydratante karité',
+    brand: 'Baobab Soft',
+    category: 'Corps',
+    salePrice: 9500,
+    costPrice: 4200,
+    quantity: 6,
+    low: 5,
+    unit: 'pot',
+    description: 'Beurre de karité 200 ml',
+  },
+  {
+    sku: 'MAQ-RA-01',
+    name: 'Rouge à lèvres mat',
+    brand: 'Glow CI',
+    category: 'Maquillage',
+    salePrice: 7500,
+    costPrice: 3100,
+    quantity: 18,
+    low: 6,
+    unit: 'unité',
+    description: 'Teinte cocotte — longue tenue',
+  },
+  {
+    sku: 'PAR-EN-50',
+    name: 'Parfum Éclat Nuit',
+    brand: 'Éclait Lab',
+    category: 'Parfum',
+    salePrice: 24500,
+    costPrice: 12000,
+    quantity: 10,
+    low: 3,
+    unit: 'flacon',
+    description: 'Eau de parfum 50 ml',
+  },
+  {
+    sku: 'CHE-CO-100',
+    name: 'Huile capillaire coco',
+    brand: 'AfroCare',
+    category: 'Cheveux',
+    salePrice: 6800,
+    costPrice: 2800,
+    quantity: 4,
+    low: 5,
+    unit: 'flacon',
+    description: 'Huile coco & ricin 100 ml — sous seuil volontaire',
+  },
+  {
+    sku: 'SOI-ARG-75',
+    name: 'Masque argile verte',
+    brand: 'Éclait Lab',
+    category: 'Soins visage',
+    salePrice: 8900,
+    costPrice: 4000,
+    quantity: 15,
+    low: 5,
+    unit: 'tube',
+    description: 'Masque purifiant 75 ml',
+  },
+  {
+    sku: 'COR-BEE-250',
+    name: 'Lait corporel miel & karité',
+    brand: 'Baobab Soft',
+    category: 'Corps',
+    salePrice: 7200,
+    costPrice: 3100,
+    quantity: 0,
+    low: 4,
+    unit: 'flacon',
+    description: 'Rupture démo pour alertes',
+  },
+  {
+    sku: 'MAQ-FON-01',
+    name: 'Fond de teint teinte 04',
+    brand: 'Glow CI',
+    category: 'Maquillage',
+    salePrice: 12500,
+    costPrice: 5800,
+    quantity: 12,
+    low: 4,
+    unit: 'flacon',
+    description: 'Couvrance moyenne — teintes CI',
+  },
+];
+
+async function upsertUserWithRole(params: {
+  username: string;
+  password: string;
+  name: string;
+  email: string;
+  roleCode: string;
+  roles: Array<{ id: string; code: string }>;
+}) {
+  const passwordHash = await bcrypt.hash(params.password, 12);
+  const role = params.roles.find((r) => r.code === params.roleCode);
+  if (!role) throw new Error(`Rôle ${params.roleCode} manquant`);
+
+  const user = await prisma.user.upsert({
+    where: { username: params.username },
+    create: {
+      name: params.name,
+      username: params.username,
+      email: params.email,
+      passwordHash,
+      isActive: true,
+    },
+    update: {
+      name: params.name,
+      email: params.email,
+      passwordHash,
+      isActive: true,
+    },
+  });
+
+  await prisma.userRole.upsert({
+    where: {
+      userId_roleId: { userId: user.id, roleId: role.id },
+    },
+    create: { userId: user.id, roleId: role.id },
+    update: {},
+  });
+
+  return user;
+}
+
+async function seedCatalog(superAdminId: string) {
+  const categoryByName: Record<string, { id: string }> = {};
+  for (const name of SEED_CATEGORIES) {
+    const slug = slugify(name);
+    const category = await prisma.category.upsert({
+      where: { slug },
+      create: { name, slug },
+      update: { name },
+    });
+    categoryByName[name] = category;
+  }
+
+  const brandByName: Record<string, { id: string }> = {};
+  for (const name of SEED_BRANDS) {
+    const brand = await prisma.brand.upsert({
+      where: { name },
+      create: { name },
+      update: {},
+    });
+    brandByName[name] = brand;
+  }
+
+  for (const p of SEED_PRODUCTS) {
+    const existing = await prisma.product.findUnique({ where: { sku: p.sku } });
+    if (existing) {
+      // Ne pas écraser les stocks si déjà seedé / modifié
+      await prisma.product.update({
+        where: { sku: p.sku },
+        data: {
+          name: p.name,
+          description: p.description,
+          unit: p.unit,
+          salePrice: p.salePrice,
+          costPrice: p.costPrice,
+          lowStockThreshold: p.low,
+          categoryId: categoryByName[p.category]?.id,
+          brandId: brandByName[p.brand]?.id,
+          isActive: true,
+        },
+      });
+      continue;
+    }
+
+    const product = await prisma.product.create({
+      data: {
+        sku: p.sku,
+        name: p.name,
+        description: p.description,
+        unit: p.unit,
+        salePrice: p.salePrice,
+        costPrice: p.costPrice,
+        lowStockThreshold: p.low,
+        quantityOnHand: p.quantity,
+        quantityReserved: 0,
+        categoryId: categoryByName[p.category]?.id,
+        brandId: brandByName[p.brand]?.id,
+        isActive: true,
+      },
+    });
+
+    if (p.quantity > 0) {
+      await prisma.stockMovement.create({
+        data: {
+          productId: product.id,
+          type: StockMovementType.IN,
+          quantity: p.quantity,
+          previousOnHand: 0,
+          newOnHand: p.quantity,
+          previousReserved: 0,
+          newReserved: 0,
+          note: 'Stock initial seed Phase 3',
+          createdById: superAdminId,
+        },
+      });
+    }
+  }
+}
+
 async function main() {
-  console.log('🌱 Seed ECLAT-PLUS…');
+  console.log('🌱 Seed ECLAT-PLUS Phase 3…');
 
   for (const role of ROLES) {
     await prisma.role.upsert({
@@ -170,33 +429,32 @@ async function main() {
   const email =
     process.env.SEED_SUPERADMIN_EMAIL?.trim() || 'superadmin@eclat-plus.local';
 
-  const passwordHash = await bcrypt.hash(password, 12);
-  const superRole = allRoles.find((r) => r.code === 'SUPER_ADMIN');
-  if (!superRole) throw new Error('Rôle SUPER_ADMIN manquant');
-
-  const superAdmin = await prisma.user.upsert({
-    where: { username },
-    create: {
-      name,
-      username,
-      email,
-      passwordHash,
-      isActive: true,
-    },
-    update: {
-      name,
-      email,
-      passwordHash,
-      isActive: true,
-    },
+  const superAdmin = await upsertUserWithRole({
+    username,
+    password,
+    name,
+    email,
+    roleCode: 'SUPER_ADMIN',
+    roles: allRoles,
   });
 
-  await prisma.userRole.upsert({
-    where: {
-      userId_roleId: { userId: superAdmin.id, roleId: superRole.id },
-    },
-    create: { userId: superAdmin.id, roleId: superRole.id },
-    update: {},
+  // Comptes démo catalogue / RBAC (dev only — mots de passe documentés .env.example)
+  await upsertUserWithRole({
+    username: process.env.SEED_STOCK_USERNAME?.trim() || 'stock',
+    password: process.env.SEED_STOCK_PASSWORD?.trim() || 'stock123',
+    name: 'Koffi Stock',
+    email: 'stock@eclat-plus.local',
+    roleCode: 'STOCK_MANAGER',
+    roles: allRoles,
+  });
+
+  await upsertUserWithRole({
+    username: process.env.SEED_DELIVERY_USERNAME?.trim() || 'livreur',
+    password: process.env.SEED_DELIVERY_PASSWORD?.trim() || 'livreur123',
+    name: 'Jean Livreur',
+    email: 'livreur@eclat-plus.local',
+    roleCode: 'DELIVERY',
+    roles: allRoles,
   });
 
   await prisma.cashRegister.upsert({
@@ -222,8 +480,12 @@ async function main() {
     });
   }
 
+  await seedCatalog(superAdmin.id);
+
   console.log('✅ Seed terminé');
-  console.log(`   Super Admin : ${username} (mot de passe via .env / .env.example)`);
+  console.log(`   Super Admin : ${username}`);
+  console.log('   Stock Manager : stock (voir .env.example)');
+  console.log('   Catalogue cosmétiques CI + mouvements initiaux');
   console.log('   Caisse : Caisse principale');
 }
 

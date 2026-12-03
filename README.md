@@ -3,7 +3,7 @@
 Logiciel de gestion pour boutique physique de cosmétiques (Côte d’Ivoire).  
 **Pas d’e-commerce.** Marque UI : **ECLAT-PLUS**.
 
-Stack cible (Phase 2) : **pnpm + Turborepo** · NestJS (`apps/api`) · Next.js App Router (`apps/web`) · PostgreSQL + Prisma · package partagé (`packages/shared`).
+Stack : **pnpm + Turborepo** · NestJS (`apps/api`) · Next.js App Router (`apps/web`) · PostgreSQL + Prisma · package partagé (`packages/shared`).
 
 Le prototype Vite/Express/SQLite/Capacitor est conservé sous [`legacy/`](./legacy/) pour la migration de données.
 
@@ -57,12 +57,40 @@ Services :
 
 Documenté uniquement dans [`.env.example`](./.env.example) (jamais de secrets commités dans `.env`) :
 
-| Variable | Défaut exemple |
-|----------|----------------|
-| `SEED_SUPERADMIN_USERNAME` | `superadmin` |
-| `SEED_SUPERADMIN_PASSWORD` | `super123` |
+| Variable | Défaut exemple | Rôle |
+|----------|----------------|------|
+| `SEED_SUPERADMIN_USERNAME` / `PASSWORD` | `superadmin` / `super123` | SUPER_ADMIN |
+| `SEED_STOCK_USERNAME` / `PASSWORD` | `stock` / `stock123` | STOCK_MANAGER |
+| `SEED_DELIVERY_USERNAME` / `PASSWORD` | `livreur` / `livreur123` | DELIVERY (403 sur mouvements) |
 
-Rôle : **SUPER_ADMIN**. Une caisse « Caisse principale » est créée au seed.
+Une caisse « Caisse principale » + catalogue cosmétiques CI (catégories, marques, produits, alertes démo) sont créés au seed.
+
+## Phase 3 — Catalogue & stocks
+
+### Endpoints API (`/api/v1`)
+
+| Méthode | Chemin | Rôles lecture / écriture |
+|---------|--------|-------------------------|
+| CRUD | `/categories` | lecture : Admin, Gérant, Stock, Agent · écriture : Admin, Gérant, Stock (+ Super Admin) |
+| CRUD | `/brands` | idem |
+| CRUD | `/products` | idem (DELETE = désactivation) |
+| GET | `/stock/movements` | lecture stock |
+| POST | `/stock/movements` | **SUPER_ADMIN / ADMIN / STOCK_MANAGER** — types `IN`, `OUT`, `ADJUSTMENT`, `DAMAGED`, `EXPIRED` |
+| GET | `/stock/alerts` | ruptures + sous seuil |
+
+Règles : pas de stock négatif ; `quantityAvailable = onHand − reserved` ; mouvements en transaction Prisma ; `DAMAGED`/`EXPIRED` → `OUT` + motif (enums Prisma inchangés).
+
+### Pages web branchées
+
+`/products`, `/products/new`, `/products/[id]`, `/categories`, `/brands`, `/stock/movements`, `/stock/alerts` (+ nav depuis `/home`). Aucun autre module métier dans la nav.
+
+### Tests
+
+```bash
+pnpm --filter @eclat-plus/api test
+```
+
+Couvre : création produit, entrée stock, sortie refusée si insuffisant, alerte sous seuil, 403 livreur.
 
 ## Scripts utiles
 
@@ -70,16 +98,16 @@ Rôle : **SUPER_ADMIN**. Une caisse « Caisse principale » est créée au seed.
 |----------|--------|
 | `pnpm dev` | API Nest + web Next en parallèle (Turbo) |
 | `pnpm build` | Build monorepo |
-| `pnpm test` | Tests (auth API) |
+| `pnpm test` | Tests API (auth + stock) |
 | `pnpm db:migrate:dev` | Migration interactive |
 | `pnpm db:seed` | Rejouer le seed |
 
 ## Structure
 
 ```text
-apps/api          NestJS — auth JWT, Swagger, health
-apps/web          Next.js — login réel + écran connecté
-packages/shared   Enums / helpers FCFA / types auth
+apps/api          NestJS — auth JWT, catalogue, stocks, Swagger
+apps/web          Next.js — login + catalogue / stocks
+packages/shared   Enums / helpers FCFA / stock
 prisma/           Schéma, migrations, seed
 legacy/           Ancien prototype (source migration)
 tooling/scripts/  Plan migration SQLite → Postgres
@@ -97,6 +125,6 @@ Voir [`tooling/scripts/migrate-from-legacy.md`](./tooling/scripts/migrate-from-l
 - Acomptes : **tout-ou-rien**  
 - Rôles : SUPER_ADMIN, ADMIN, MANAGER, SALES_AGENT, STOCK_MANAGER, DELIVERY, ACCOUNTANT  
 
-## Hors scope Phase 2
+## Hors scope Phase 3
 
-Modules métier (commandes, livraisons, stocks, finances UI), mobile Expo, boutons de navigation fictifs.
+Commandes, livraisons, finances, mobile Expo, clôture.

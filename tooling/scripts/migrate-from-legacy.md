@@ -6,8 +6,32 @@ Cible : PostgreSQL via Prisma (`prisma/schema.prisma`).
 ## Principe
 
 1. Phase 2 pose le schéma + seed (rôles, permissions, Super Admin, une caisse).
-2. Un script idempotent (Phase 3+) lit SQLite et écrit Postgres **sans écraser** le seed RBAC.
-3. Ne pas lancer l’API legacy en parallèle sur les mêmes ports.
+2. **Phase 3** : le seed Prisma crée déjà un catalogue cosmétiques CI réaliste (catégories, marques, produits, mouvements IN initiaux) — suffisant pour démo boutique.
+3. Un script idempotent (Phase 3+) lit SQLite et écrit Postgres **sans écraser** le seed RBAC ni les SKU déjà présents.
+4. Ne pas lancer l’API legacy en parallèle sur les mêmes ports.
+
+## Import legacy catalogue (optionnel)
+
+Les produits démo legacy (`legacy/server/src/seed.ts`) sont **déjà repris** dans `prisma/seed.ts` (mêmes SKU : `SOI-VC-30`, `COR-KAR-200`, …).
+
+Pour importer d’autres lignes depuis SQLite quand le fichier existe :
+
+```bash
+# Script prévu (idempotent, skip SKU existants)
+pnpm tsx tooling/scripts/migrate-from-legacy.ts --sqlite legacy/data/eclat-plus.sqlite --dry-run
+pnpm tsx tooling/scripts/migrate-from-legacy.ts --sqlite legacy/data/eclat-plus.sqlite --only=catalog
+```
+
+Mapping catalogue :
+
+| Legacy | Prisma |
+|--------|--------|
+| `products.category` (string) | `Category` (upsert name/slug) + `Product.categoryId` |
+| `products.brand` (string) | `Brand` (upsert name) + `Product.brandId` |
+| `products.quantity` | `quantityOnHand` + mouvement `IN` « import legacy » si stock > 0 |
+| `movements` | `StockMovement` (types `entrée`→`IN`, `sortie`→`OUT`, …) |
+
+Le script TypeScript complet reste à finaliser si une base SQLite legacy remplie doit être reprise en prod ; le seed Phase 3 couvre le besoin démo.
 
 ## Mapping tables (indicatif)
 

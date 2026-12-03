@@ -30,6 +30,31 @@ export const PAYMENT_METHODS = [
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+/** Aligné sur Prisma `StockMovementType` */
+export const STOCK_MOVEMENT_TYPES = [
+  'IN',
+  'OUT',
+  'RESERVE',
+  'RELEASE',
+  'RETURN',
+  'ADJUSTMENT',
+  'INVENTORY',
+] as const;
+export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
+
+/**
+ * Mouvements manuels Phase 3.
+ * DAMAGED / EXPIRED ne sont pas des enums Prisma : API les mappe en OUT + motif.
+ */
+export const MANUAL_STOCK_INPUT_TYPES = [
+  'IN',
+  'OUT',
+  'ADJUSTMENT',
+  'DAMAGED',
+  'EXPIRED',
+] as const;
+export type ManualStockInputType = (typeof MANUAL_STOCK_INPUT_TYPES)[number];
+
 /** CA dashboard = commandes payées / livrées uniquement */
 export const CA_POLICY = 'PAID_OR_DELIVERED' as const;
 
@@ -42,6 +67,32 @@ export function formatFcfa(amount: number): string {
   return `${n.toLocaleString('fr-FR')} ${CURRENCY_LABEL}`;
 }
 
+/** Stock disponible = onHand − reserved (jamais négatif si règles respectées) */
+export function quantityAvailable(
+  quantityOnHand: number,
+  quantityReserved: number,
+): number {
+  return quantityOnHand - quantityReserved;
+}
+
+export function isLowStock(product: {
+  quantityOnHand: number;
+  quantityReserved: number;
+  lowStockThreshold: number;
+}): boolean {
+  return (
+    quantityAvailable(product.quantityOnHand, product.quantityReserved) <=
+    product.lowStockThreshold
+  );
+}
+
+export function isOutOfStock(product: {
+  quantityOnHand: number;
+  quantityReserved: number;
+}): boolean {
+  return quantityAvailable(product.quantityOnHand, product.quantityReserved) <= 0;
+}
+
 /** Préfixes téléphoniques Côte d'Ivoire (sans +225) */
 export const CI_PHONE_PREFIXES = ['01', '05', '07'] as const;
 
@@ -52,6 +103,17 @@ export function isCiPhone(phone: string): boolean {
     local.length === 10 &&
     CI_PHONE_PREFIXES.some((p) => local.startsWith(p))
   );
+}
+
+export function slugify(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
 }
 
 export type LoginRequest = {
@@ -71,4 +133,13 @@ export type AuthUserDto = {
 export type LoginResponse = {
   accessToken: string;
   user: AuthUserDto;
+};
+
+export type ProductStockDto = {
+  quantityOnHand: number;
+  quantityReserved: number;
+  quantityAvailable: number;
+  lowStockThreshold: number;
+  isLowStock: boolean;
+  isOutOfStock: boolean;
 };
