@@ -4,13 +4,14 @@ function url(path: string) {
   return `${API_URL}${path}`
 }
 
+/** sessionStorage: not written into Android auto-backup like localStorage. */
 export function getToken() {
-  return localStorage.getItem('eclat-plus-token') || ''
+  return sessionStorage.getItem('eclat-plus-token') || ''
 }
 
 export function setToken(token: string | null) {
-  if (!token) localStorage.removeItem('eclat-plus-token')
-  else localStorage.setItem('eclat-plus-token', token)
+  if (!token) sessionStorage.removeItem('eclat-plus-token')
+  else sessionStorage.setItem('eclat-plus-token', token)
 }
 
 export async function api<T>(

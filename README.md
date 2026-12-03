@@ -25,9 +25,17 @@ Scripts utiles :
 | `npm start` | API prod (sert aussi `dist/`) |
 | `npm run cap:sync` | Build + sync Capacitor Android |
 
-### Premier compte
+### Premier compte (hors Internet)
 
-Aucun compte n’est pré-créé. Au premier lancement, l’écran de connexion propose la **création du Super Admin** (`POST /api/auth/setup`, mot de passe ≥ 10 caractères, hash bcrypt). Les autres rôles se créent ensuite via Utilisateurs.
+Aucun setup HTTP public. Si la table `users` est vide au démarrage, le Super Admin est créé **uniquement** via variables d’environnement serveur :
+
+```bash
+BOOTSTRAP_ADMIN_PASSWORD='Aa1!........'  # obligatoire, policy forte (12+, maj/min/chiffre/spécial)
+BOOTSTRAP_ADMIN_USERNAME=admin           # optionnel
+BOOTSTRAP_ADMIN_NAME='Super Admin'       # optionnel
+```
+
+Puis connexion sur l’UI. Les autres rôles se créent via Utilisateurs (même policy mots de passe).
 
 ### Variables d’environnement
 
@@ -39,6 +47,7 @@ VITE_API_URL=                 # vide = relative /api (proxy Vite ou même hôte)
 CORS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
 # ECLAT_DATA_DIR=             # défaut : $TMPDIR/eclat-plus-data (hors arbre app)
 # SQLITE_PATH=                # défaut : $ECLAT_DATA_DIR/eclat-plus.sqlite
+BOOTSTRAP_ADMIN_PASSWORD=
 ```
 
 Base SQLite : hors arbre du projet (`os.tmpdir()/eclat-plus-data/` par défaut) — jamais sous `dist/` ni un chemin URL-servable.

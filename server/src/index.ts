@@ -3,8 +3,9 @@ import express from 'express'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { bootstrapAdminFromEnv } from './bootstrap-admin.js'
 import { db, migrate } from './db.js'
-import { hashPassword, verifyPassword } from './passwords.js'
+import { hashPassword, validatePasswordPolicy, verifyPassword } from './passwords.js'
 import { scrubPlaintextPasswords, seedIfEmpty } from './seed.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -18,8 +19,10 @@ const CORS_ORIGINS = (process.env.CORS_ORIGINS || 'http://127.0.0.1:5173,http://
 migrate()
 seedIfEmpty()
 scrubPlaintextPasswords()
+bootstrapAdminFromEnv()
 
 const app = express()
+app.disable('x-powered-by')
 app.use(
   cors({
     origin(origin, cb) {
@@ -31,6 +34,23 @@ app.use(
     credentials: true,
   }),
 )
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
+  // SPA + same-origin API; fonts are self-hosted (no third-party).
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'",
+  )
+  next()
+})
 app.use(express.json({ limit: '8mb' }))
 
 // Never serve runtime DB / credentials paths as static files.
@@ -330,43 +350,6 @@ function loadRoleAccess() {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'eclat-plus-api' })
-})
-
-app.get('/api/auth/setup-status', (_req, res) => {
-  const row = db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }
-  res.json({ needsSetup: row.c === 0 })
-})
-
-app.post('/api/auth/setup', (req, res) => {
-  if (!rateLimitLogin(req, res)) return
-  const row = db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }
-  if (row.c > 0) return res.status(403).json({ error: 'Installation déjà effectuée.' })
-  const name = String(req.body?.name || '').trim() || 'Super Admin'
-  const username = String(req.body?.username || '')
-    .trim()
-    .toLowerCase()
-  const password = String(req.body?.password || '')
-  if (!username || password.length < 10) {
-    return res.status(400).json({ error: 'Identifiant et mot de passe (10+ caractères) requis.' })
-  }
-  const t = now()
-  const id = newId('usr')
-  db.prepare(
-    `INSERT INTO users (id, name, username, password, role, livreur_id, active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'superadmin', NULL, 1, ?, ?)`,
-  ).run(id, name, username, hashPassword(password), t, t)
-  const token = randomBytes(32).toString('hex')
-  const expires = new Date(Date.now() + TOKEN_TTL_MS).toISOString()
-  db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(
-    token,
-    id,
-    t,
-    expires,
-  )
-  res.json({
-    token,
-    user: { id, name, username, role: 'superadmin' as const },
-  })
 })
 
 app.post('/api/auth/login', (req, res) => {
@@ -976,6 +959,8 @@ app.post('/api/users', auth, requireRoles('admin'), (req, res) => {
   }
   const plain = String(p.password || '')
   if (!plain) return res.status(400).json({ error: 'Mot de passe requis.' })
+  const policyError = validatePasswordPolicy(plain)
+  if (policyError) return res.status(400).json({ error: policyError })
   const t = now()
   const row = {
     id: newId('usr'),
@@ -1011,6 +996,10 @@ app.patch('/api/users/:id', auth, requireRoles('admin'), (req, res) => {
   const nextRole = p.role ?? existing.role
   if (nextRole === 'superadmin' && actor.role !== 'superadmin') {
     return res.status(403).json({ error: 'Seul un Super Admin peut attribuer ce rôle.' })
+  }
+  if (p.password) {
+    const policyError = validatePasswordPolicy(String(p.password))
+    if (policyError) return res.status(400).json({ error: policyError })
   }
   const t = now()
   const next = {

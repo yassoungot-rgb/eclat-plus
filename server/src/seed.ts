@@ -93,5 +93,5 @@ export function seedIfEmpty() {
     }
   })
   tx()
-  // Intentionally no login accounts — first Super Admin via POST /api/auth/setup
+  // No login accounts here — first Super Admin only via BOOTSTRAP_ADMIN_PASSWORD env (see bootstrap-admin.ts)
 }
