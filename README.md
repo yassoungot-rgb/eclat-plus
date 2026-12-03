@@ -2,7 +2,7 @@
 
 Gestion boutique cosmétique en français : stock, ventes, livraisons, livreurs, rapports, auth multi-rôles.
 
-Stack : **Vite + React + TypeScript** (web / PWA) · **Express + SQLite** (API) · **Capacitor Android** (APK).
+Stack : **Next.js + React** (web / PWA + API Live Apps) · **Postgres** (prod) / PGlite (local) · **Capacitor Android** (APK, build Vite).
 
 App publiée : https://eclat-plus.apps.grok.bot
 
@@ -13,15 +13,15 @@ npm install
 npm run dev
 ```
 
-- Web : http://127.0.0.1:5173 (proxy `/api` → API)
-- API : http://127.0.0.1:3001
+- App + API : http://127.0.0.1:3000 (`/api/*` inclus)
+- Legacy Vite+Express : `npm run dev:vite` (5173 + 3001)
 
 | Commande | Effet |
 |----------|--------|
-| `npm run dev` | API + Vite en parallèle |
-| `npm run build` | Build web / PWA → `dist/` |
-| `npm start` | API prod (sert aussi `dist/`) |
-| `npm run cap:sync` | Build + sync Capacitor Android |
+| `npm run dev` | Next.js (UI + API) |
+| `npm run build` | Build Next + migrations Postgres |
+| `npm start` | Serveur prod Next |
+| `npm run cap:sync` | Build Vite + sync Capacitor Android |
 
 ### Premier compte
 

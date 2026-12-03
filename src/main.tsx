@@ -21,7 +21,11 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+const isProd =
+  (typeof process !== 'undefined' && process.env.NODE_ENV === 'production') ||
+  Boolean((import.meta as ImportMeta & { env?: { PROD?: boolean } }).env?.PROD)
+
+if (isProd && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {
       /* ignore SW registration errors offline */
