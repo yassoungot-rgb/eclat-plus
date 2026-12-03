@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { bootstrapAdminFromEnv } from './bootstrap-admin.js'
 import { db, migrate } from './db.js'
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './passwords.js'
+import { applyRoleModeModules, canToggleRoleModule } from './role-modes.js'
 import { scrubPlaintextPasswords, seedIfEmpty } from './seed.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -1041,12 +1042,32 @@ app.delete('/api/users/:id', auth, requireRoles('admin'), (req, res) => {
 
 app.put('/api/role-access', auth, requireRoles('admin'), (req, res) => {
   const { role, route, enabled } = req.body || {}
-  if (role === 'superadmin') return res.status(400).json({ error: 'Super Admin non modifiable.' })
-  if (enabled) {
-    db.prepare('INSERT OR IGNORE INTO role_access (role, route) VALUES (?, ?)').run(role, route)
+  const roleKey = String(role || '')
+  const routeKey = String(route || '')
+  const on = Boolean(enabled)
+  const err = canToggleRoleModule(roleKey, routeKey, on)
+  if (err) return res.status(400).json({ error: err })
+  if (on) {
+    db.prepare('INSERT OR IGNORE INTO role_access (role, route) VALUES (?, ?)').run(roleKey, routeKey)
   } else {
-    db.prepare('DELETE FROM role_access WHERE role = ? AND route = ?').run(role, route)
+    db.prepare('DELETE FROM role_access WHERE role = ? AND route = ?').run(roleKey, routeKey)
   }
+  res.json({ roleAccess: loadRoleAccess() })
+})
+
+/** Reset a role to its recommended access mode modules. */
+app.post('/api/role-access/apply-mode', auth, requireRoles('admin'), (req, res) => {
+  const roleKey = String(req.body?.role || '')
+  const modules = applyRoleModeModules(roleKey)
+  if (!modules.length || roleKey === 'superadmin') {
+    return res.status(400).json({ error: 'Mode d’accès invalide.' })
+  }
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM role_access WHERE role = ?').run(roleKey)
+    const insert = db.prepare('INSERT INTO role_access (role, route) VALUES (?, ?)')
+    for (const route of modules) insert.run(roleKey, route)
+  })
+  tx()
   res.json({ roleAccess: loadRoleAccess() })
 })
 

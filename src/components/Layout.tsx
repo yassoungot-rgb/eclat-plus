@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { useAuth } from '../lib/auth'
-import { MODULE_LABELS, ROLE_LABELS, type AppRoute } from '../lib/roles'
+import { MODULE_LABELS, ROLE_ACCESS_MODES, ROLE_LABELS, type AppRoute } from '../lib/roles'
 
 const NAV: { to: AppRoute; label: string; icon: typeof Package }[] = [
   { to: '/', label: MODULE_LABELS['/'], icon: LayoutDashboard },
@@ -53,7 +53,9 @@ export function Layout() {
         </nav>
         <div className="sidebar-user">
           <div className="sidebar-user-name">{user?.name}</div>
-          <div className="sidebar-user-role">{user ? ROLE_LABELS[user.role] : ''}</div>
+          <div className="sidebar-user-role">
+            {user ? `${ROLE_LABELS[user.role]} · ${ROLE_ACCESS_MODES[user.role].title}` : ''}
+          </div>
           <button
             type="button"
             className="btn btn-ghost btn-sm"

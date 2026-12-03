@@ -1,14 +1,16 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Shield } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useBoutique } from '../lib/store'
 import {
   ALL_MODULES,
   ALL_ROLES,
   MODULE_LABELS,
+  ROLE_ACCESS_MODES,
   ROLE_LABELS,
+  isModuleAllowedForRole,
+  isModuleLockedForRole,
   type AppRoute,
-  type ManagedUser,
   type UserRole,
 } from '../lib/roles'
 import { Modal } from '../components/Modal'
@@ -24,7 +26,16 @@ const emptyForm = {
 }
 
 export function Users() {
-  const { user: currentUser, users, roleAccess, addUser, updateUser, deleteUser, setRoleModuleAccess } = useAuth()
+  const {
+    user: currentUser,
+    users,
+    roleAccess,
+    addUser,
+    updateUser,
+    deleteUser,
+    setRoleModuleAccess,
+    applyRoleAccessMode,
+  } = useAuth()
   const { activeLivreurs, data } = useBoutique()
   const isSuperAdmin = currentUser?.role === 'superadmin'
   const [query, setQuery] = useState('')
@@ -63,7 +74,10 @@ export function Users() {
         active: form.active,
         ...(form.password.trim() ? { password: form.password } : {}),
       })
-      if (r.ok === false) { flash(r.error); return }
+      if (r.ok === false) {
+        flash(r.error)
+        return
+      }
       flash('Utilisateur mis à jour.')
     } else {
       const r = await addUser({
@@ -74,7 +88,10 @@ export function Users() {
         livreurId,
         active: form.active,
       })
-      if (r.ok === false) { flash(r.error); return }
+      if (r.ok === false) {
+        flash(r.error)
+        return
+      }
       flash('Utilisateur créé.')
     }
     setShow(false)
@@ -85,74 +102,145 @@ export function Users() {
       <header className="topbar">
         <div>
           <h1 className="page-title">Utilisateurs</h1>
-          <p className="page-subtitle">Comptes et accès modules</p>
+          <p className="page-subtitle">Comptes et modes d’accès par rôle</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => { setEditId(null); setForm(emptyForm); setShow(true) }}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            setEditId(null)
+            setForm(emptyForm)
+            setShow(true)
+          }}
+        >
           <Plus size={16} /> Nouvel utilisateur
         </button>
       </header>
 
       <section className="panel">
-        <input className="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher…" style={{ marginBottom: '1rem' }} />
+        <div className="panel-header">
+          <h2 className="panel-title">
+            <Shield size={18} /> Modes d’accès
+          </h2>
+        </div>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Chaque rôle a un mode recommandé. Vous pouvez affiner les modules autorisés, dans les limites du mode.
+        </p>
+        <div className="mode-grid">
+          {ALL_ROLES.map((role) => {
+            const mode = ROLE_ACCESS_MODES[role]
+            const current = role === 'superadmin' ? mode.modules : roleAccess[role] || mode.modules
+            return (
+              <article key={role} className="mode-card">
+                <div className="mode-card-head">
+                  <div>
+                    <div className="badge badge-info">{ROLE_LABELS[role]}</div>
+                    <h3 className="mode-title">{mode.title}</h3>
+                  </div>
+                  {role !== 'superadmin' && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={async () => {
+                        const r = await applyRoleAccessMode(role)
+                        flash(r.ok === false ? r.error : `Mode « ${mode.title} » appliqué.`)
+                      }}
+                    >
+                      Appliquer
+                    </button>
+                  )}
+                </div>
+                <p className="mode-summary">{mode.summary}</p>
+                <ul className="mode-modules">
+                  {ALL_MODULES.filter((route) => isModuleAllowedForRole(role, route)).map((route) => {
+                    const checked = current.includes(route)
+                    const locked = isModuleLockedForRole(role, route)
+                    return (
+                      <li key={route}>
+                        <label className="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={locked}
+                            onChange={(e) => void setRoleModuleAccess(role, route as AppRoute, e.target.checked)}
+                          />
+                          <span>{MODULE_LABELS[route]}</span>
+                          {locked ? <span className="field-hint">requis</span> : null}
+                        </label>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </article>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="panel" style={{ marginTop: '1rem' }}>
+        <input
+          className="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Rechercher un compte…"
+          style={{ marginBottom: '1rem' }}
+        />
         <div className="table-wrap">
           <table className="data">
-            <thead><tr><th>Nom</th><th>Identifiant</th><th>Rôle</th><th>Statut</th><th></th></tr></thead>
+            <thead>
+              <tr>
+                <th>Nom</th>
+                <th>Identifiant</th>
+                <th>Mode / rôle</th>
+                <th>Statut</th>
+                <th></th>
+              </tr>
+            </thead>
             <tbody>
               {filtered.map((u) => (
                 <tr key={u.id}>
                   <td className="strong">{u.name}</td>
                   <td>{u.username}</td>
-                  <td><span className="badge badge-info">{ROLE_LABELS[u.role]}</span></td>
+                  <td>
+                    <span className="badge badge-info">{ROLE_LABELS[u.role]}</span>
+                    <div className="muted" style={{ fontSize: '0.8rem', marginTop: 4 }}>
+                      {ROLE_ACCESS_MODES[u.role].title}
+                    </div>
+                  </td>
                   <td>{u.active ? 'Actif' : 'Inactif'}</td>
                   <td>
                     <div className="row-actions">
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
-                        setEditId(u.id)
-                        setForm({ name: u.name, username: u.username, password: '', role: u.role, livreurId: u.livreurId || '', active: u.active })
-                        setShow(true)
-                      }}>Modifier</button>
-                      <button type="button" className="btn btn-danger btn-sm" onClick={async () => {
-                        if (!confirm('Supprimer ?')) return
-                        const r = await deleteUser(u.id)
-                        flash(r.ok ? 'Supprimé.' : ('error' in r ? r.error : 'Erreur'))
-                      }}>Suppr.</button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => {
+                          setEditId(u.id)
+                          setForm({
+                            name: u.name,
+                            username: u.username,
+                            password: '',
+                            role: u.role,
+                            livreurId: u.livreurId || '',
+                            active: u.active,
+                          })
+                          setShow(true)
+                        }}
+                      >
+                        Modifier
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={async () => {
+                          if (!confirm('Supprimer ?')) return
+                          const r = await deleteUser(u.id)
+                          flash(r.ok ? 'Supprimé.' : 'error' in r ? r.error : 'Erreur')
+                        }}
+                      >
+                        Suppr.
+                      </button>
                     </div>
                   </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="panel" style={{ marginTop: '1rem' }}>
-        <h2 className="panel-title">Accès par rôle</h2>
-        <div className="table-wrap">
-          <table className="data role-matrix">
-            <thead>
-              <tr>
-                <th>Module</th>
-                {ALL_ROLES.map((role) => <th key={role}>{ROLE_LABELS[role]}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {ALL_MODULES.map((route) => (
-                <tr key={route}>
-                  <td>{MODULE_LABELS[route]}</td>
-                  {ALL_ROLES.map((role) => {
-                    const checked = role === 'superadmin' || (roleAccess[role] || []).includes(route)
-                    const locked = role === 'superadmin' || (role === 'admin' && route === '/utilisateurs')
-                    return (
-                      <td key={role}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={locked}
-                          onChange={(e) => void setRoleModuleAccess(role, route as AppRoute, e.target.checked)}
-                        />
-                      </td>
-                    )
-                  })}
                 </tr>
               ))}
             </tbody>
@@ -164,31 +252,75 @@ export function Users() {
         <Modal title={editId ? 'Modifier utilisateur' : 'Nouvel utilisateur'} onClose={() => setShow(false)}>
           <form onSubmit={onSubmit}>
             <div className="form-grid">
-              <div className="field full"><label>Nom</label><input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-              <div className="field"><label>Identifiant</label><input required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div>
-              <div className="field"><label>{editId ? 'Nouveau mot de passe' : 'Mot de passe'}</label><input type="password" required={!editId} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
+              <div className="field full">
+                <label>Nom</label>
+                <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              </div>
               <div className="field">
-                <label>Rôle</label>
-                <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}>
-                  {assignableRoles.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                <label>Identifiant</label>
+                <input
+                  required
+                  value={form.username}
+                  onChange={(e) => setForm({ ...form, username: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>{editId ? 'Nouveau mot de passe' : 'Mot de passe'}</label>
+                <input
+                  type="password"
+                  required={!editId}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                />
+                <span className="field-hint">12+ caractères, maj/min, chiffre, spécial</span>
+              </div>
+              <div className="field full">
+                <label>Mode d’accès (rôle)</label>
+                <select
+                  value={form.role}
+                  onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
+                >
+                  {assignableRoles.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]} — {ROLE_ACCESS_MODES[r].title}
+                    </option>
+                  ))}
                 </select>
+                <p className="field-hint">{ROLE_ACCESS_MODES[form.role].summary}</p>
               </div>
               {form.role === 'livreur' && (
                 <div className="field full">
                   <label>Fiche livreur liée</label>
-                  <select required value={form.livreurId} onChange={(e) => setForm({ ...form, livreurId: e.target.value })}>
+                  <select
+                    required
+                    value={form.livreurId}
+                    onChange={(e) => setForm({ ...form, livreurId: e.target.value })}
+                  >
                     <option value="">Choisir…</option>
-                    {livreurOptions.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    {livreurOptions.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
               )}
               <label className="checkbox-row field full">
-                <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} /> Actif
+                <input
+                  type="checkbox"
+                  checked={form.active}
+                  onChange={(e) => setForm({ ...form, active: e.target.checked })}
+                />{' '}
+                Actif
               </label>
             </div>
             <div className="modal-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => setShow(false)}>Annuler</button>
-              <button type="submit" className="btn btn-primary">Enregistrer</button>
+              <button type="button" className="btn btn-ghost" onClick={() => setShow(false)}>
+                Annuler
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Enregistrer
+              </button>
             </div>
           </form>
         </Modal>

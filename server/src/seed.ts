@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { db } from './db.js'
 import { hashPassword, isHashedPassword, randomPassword } from './passwords.js'
+import { ROLE_MODE_MODULES } from './role-modes.js'
 
 const DEMO_LIVREUR_ID = 'liv_jean'
 
@@ -8,13 +9,7 @@ function id(prefix: string) {
   return `${prefix}_${randomBytes(4).toString('hex')}`
 }
 
-export const DEFAULT_ROUTES: Record<string, string[]> = {
-  superadmin: ['/', '/stock', '/ventes', '/livraisons', '/livreurs', '/rapports', '/utilisateurs'],
-  admin: ['/', '/stock', '/ventes', '/livraisons', '/livreurs', '/rapports', '/utilisateurs'],
-  vendeur: ['/', '/stock', '/ventes', '/livraisons', '/rapports'],
-  magasinier: ['/', '/stock'],
-  livreur: ['/', '/livraisons'],
-}
+export const DEFAULT_ROUTES: Record<string, string[]> = ROLE_MODE_MODULES
 
 /** Invalidate any leftover plaintext passwords (old demos). Forces reset via admin/setup. */
 export function scrubPlaintextPasswords() {

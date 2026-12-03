@@ -158,6 +158,50 @@ table.data tbody tr.row-pending { background: rgba(17,17,17,0.04); }
 .receipt-pending-hint { display: block; margin-top: 0.3rem; font-size: 0.72rem; font-weight: 600; text-transform: none; color: var(--muted); }
 .receipt-thanks { text-align: center; color: var(--muted); font-size: 0.85rem; }
 
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.85rem;
+  margin-top: 0.85rem;
+}
+.mode-card {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 0.9rem 1rem;
+  background: rgba(255, 255, 255, 0.55);
+}
+.mode-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.mode-title {
+  margin: 0.45rem 0 0;
+  font-family: Fraunces, serif;
+  font-size: 1.15rem;
+}
+.mode-summary {
+  margin: 0.55rem 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.mode-modules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.mode-modules .checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+}
+.mode-modules .field-hint { margin-left: auto; font-size: 0.72rem; }
+
 @media (max-width: 960px) {
   .app-shell { grid-template-columns: 1fr; }
   .sidebar {
