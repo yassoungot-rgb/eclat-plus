@@ -12,7 +12,18 @@ import { scrubPlaintextPasswords, seedIfEmpty } from './seed.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT || 3001)
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12 // 12h
-const CORS_ORIGINS = (process.env.CORS_ORIGINS || 'http://127.0.0.1:5173,http://localhost:5173')
+const CORS_ORIGINS = (
+  process.env.CORS_ORIGINS ||
+  [
+    'http://127.0.0.1:5173',
+    'http://localhost:5173',
+    // Capacitor / WebView Android & iOS
+    'capacitor://localhost',
+    'https://localhost',
+    'http://localhost',
+    'ionic://localhost',
+  ].join(',')
+)
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)
@@ -41,7 +52,8 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
-  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+  // cross-origin: APK Capacitor (https://localhost) peut consommer l’API publique.
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   }

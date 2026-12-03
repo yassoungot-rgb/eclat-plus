@@ -50,10 +50,10 @@ export function Dashboard() {
     <>
       <header className="topbar hero-brand">
         <div className="hero-brand-copy">
-          <img className="hero-logo" src="/logo-eclat-plus.jpg" alt="Logo ECLAT PLUS" width={112} height={112} />
-          <h1 className="page-title">ECLAT PLUS</h1>
+          <img className="hero-logo" src="/logo-eclat-plus.jpg" alt="Logo GEST-ECLAT+" width={112} height={112} />
+          <h1 className="page-title">GEST-ECLAT+</h1>
           <p className="page-subtitle">
-            {mode.title} — {todayLabel()}
+            ECLAT PLUS · {mode.title} — {todayLabel()}
           </p>
           <p className="muted" style={{ margin: 0, maxWidth: '36rem' }}>
             {mode.summary}

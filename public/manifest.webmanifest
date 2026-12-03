@@ -1,0 +1,19 @@
+{
+  "name": "GEST-ECLAT+",
+  "short_name": "GEST-ECLAT+",
+  "description": "Gestion boutique cosmétique ECLAT PLUS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f1f9f5",
+  "theme_color": "#e34234",
+  "lang": "fr",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/logo-eclat-plus.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

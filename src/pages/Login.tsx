@@ -36,9 +36,9 @@ export function Login() {
   return (
     <div className="login-page">
       <form className="login-card" onSubmit={onSubmit}>
-        <img src="/logo-eclat-plus.jpg" alt="ECLAT PLUS" width={88} height={88} />
-        <h1>ECLAT PLUS</h1>
-        <p className="muted">Connexion boutique cosmétique</p>
+        <img src="/logo-eclat-plus.jpg" alt="GEST-ECLAT+" width={88} height={88} />
+        <h1>GEST-ECLAT+</h1>
+        <p className="muted">ECLAT PLUS · web & mobile</p>
         {error && <p className="login-error" role="alert">{error}</p>}
         <div className="field">
           <label>Identifiant</label>

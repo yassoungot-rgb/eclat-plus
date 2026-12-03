@@ -1,17 +1,24 @@
+import { Capacitor } from '@capacitor/core'
+
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || ''
 
 function url(path: string) {
   return `${API_URL}${path}`
 }
 
-/** sessionStorage: not written into Android auto-backup like localStorage. */
+/** Native app: localStorage (backup disabled). Browser: sessionStorage. */
+function tokenStore(): Storage {
+  return Capacitor.isNativePlatform() ? localStorage : sessionStorage
+}
+
 export function getToken() {
-  return sessionStorage.getItem('eclat-plus-token') || ''
+  return tokenStore().getItem('eclat-plus-token') || ''
 }
 
 export function setToken(token: string | null) {
-  if (!token) sessionStorage.removeItem('eclat-plus-token')
-  else sessionStorage.setItem('eclat-plus-token', token)
+  const store = tokenStore()
+  if (!token) store.removeItem('eclat-plus-token')
+  else store.setItem('eclat-plus-token', token)
 }
 
 export async function api<T>(
