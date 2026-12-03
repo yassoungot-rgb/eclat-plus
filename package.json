@@ -6,10 +6,10 @@
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3000",
     "dev:vite": "concurrently -k \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:web": "vite",
+    "dev:web": "cp index.capacitor.html index.html && vite --config vite.capacitor.config.ts",
     "dev:api": "tsx server/src/index.ts",
     "build": "next build && node scripts/migrate.mjs",
-    "build:vite": "tsc -b && vite build",
+    "build:vite": "cp index.capacitor.html index.html && tsc -b && vite build --config vite.capacitor.config.ts; rm -f index.html",
     "start": "NODE_ENV=production next start -H 0.0.0.0 -p ${PORT:-3000}",
     "preview": "vite preview",
     "cap:sync": "npm run build:vite && npx cap sync android",
