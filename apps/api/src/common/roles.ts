@@ -119,3 +119,11 @@ export const DASHBOARD_READ_ROLES: RoleCode[] = [
   'ACCOUNTANT',
   'SALES_AGENT',
 ];
+
+/** Rapports & exports PDF/Excel (Phase 7) */
+export const REPORTS_READ_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'ACCOUNTANT',
+];

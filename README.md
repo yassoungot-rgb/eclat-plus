@@ -102,16 +102,16 @@ Couvre : création produit, entrée stock, sortie refusée si insuffisant, alert
 |----------|--------|
 | `pnpm dev` | API Nest + web Next en parallèle (Turbo) |
 | `pnpm build` | Build monorepo |
-| `pnpm test` | Tests API (auth + stock + commandes + livraisons) |
+| `pnpm test` | Tests API (auth + stock + commandes + livraisons + finances + rapports) |
 | `pnpm db:migrate:dev` | Migration interactive |
 | `pnpm db:seed` | Rejouer le seed |
 
 ## Structure
 
 ```text
-apps/api          NestJS — auth JWT, catalogue, stocks, clients, commandes, livraisons, Swagger
-apps/web          Next.js — login + catalogue / stocks / clients / commandes / livraisons / espace livreur
-packages/shared   Enums / helpers FCFA / stock / commandes / livraisons
+apps/api          NestJS — auth JWT, catalogue, stocks, clients, commandes, livraisons, finances, rapports, Swagger
+apps/web          Next.js — login + catalogue / stocks / clients / commandes / livraisons / finances / rapports
+packages/shared   Enums / helpers FCFA / stock / commandes / livraisons / finances
 prisma/           Schéma, migrations, seed
 legacy/           Ancien prototype (source migration)
 tooling/scripts/  Plan migration SQLite → Postgres
@@ -149,3 +149,21 @@ Voir [`tooling/scripts/migrate-from-legacy.md`](./tooling/scripts/migrate-from-l
 ## Hors scope Phase 5
 
 App Expo (Phase 8), clôture journalière complète (Phase 6), exports PDF/Excel, multi-caisses.
+
+## Phase 6 — Finances & bilan
+
+- API : `/dashboard`, `/finance/*` (paiements, dépenses, caisse A–E, clôtures)
+- UI : `/dashboard`, `/finance`, `/finance/payments`, `/finance/expenses`, `/finance/closings`
+- Détails : Project store `docs/phase6-runbook.md`
+
+## Phase 7 — Rapports & exports
+
+- API : `/reports`, `/reports/meta`, `/reports/export` (PDF `pdf-lib` + Excel `exceljs`)
+- Types : bilan, ventes, encaissements, dépenses, bénéfices, stocks, top produits, commandes, livraisons, par livreur, impayés
+- UI : `/reports` (sélecteur + période + téléchargements réels)
+- RBAC : Super Admin / Admin / Gérant / Comptable
+- Détails : Project store `docs/phase7-runbook.md`
+
+## Hors scope Phase 7
+
+App Expo (Phase 8), déploiement prod, migration legacy complète, multi-caisses.

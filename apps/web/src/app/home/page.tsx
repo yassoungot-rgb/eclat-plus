@@ -12,6 +12,7 @@ import {
   canReadDashboard,
   canReadFinance,
   canReadOrders,
+  canReadReports,
   getStoredToken,
   getStoredUser,
   isCourier,
@@ -41,7 +42,7 @@ export default function HomePage() {
           {BRAND_NAME}
         </h1>
         <p className="mt-2 text-[var(--brand-muted)]">
-          Catalogue, stocks, livraisons et finances — Phase 6
+          Catalogue, stocks, livraisons, finances et rapports — Phase 7
         </p>
       </header>
 
@@ -67,6 +68,14 @@ export default function HomePage() {
                 className="rounded-xl border border-[rgba(44,36,32,0.15)] bg-white/80 px-4 py-2 font-medium"
               >
                 Caisse
+              </Link>
+            )}
+            {canReadReports(user) && (
+              <Link
+                href="/reports"
+                className="rounded-xl border border-[rgba(184,148,63,0.35)] bg-[rgba(184,148,63,0.12)] px-4 py-2 font-medium"
+              >
+                Rapports
               </Link>
             )}
             {canReadCatalog(user) && (

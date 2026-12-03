@@ -11,6 +11,7 @@ import {
   canReadDashboard,
   canReadFinance,
   canReadOrders,
+  canReadReports,
   canViewDeliveryReports,
   clearSession,
   fetchMe,
@@ -41,6 +42,7 @@ const NAV: NavItem[] = [
   { href: '/finance/payments', label: 'Encaissements', show: canReadFinance },
   { href: '/finance/expenses', label: 'Dépenses', show: canReadFinance },
   { href: '/finance/closings', label: 'Clôtures', show: canReadFinance },
+  { href: '/reports', label: 'Rapports', show: canReadReports },
   { href: '/courier', label: 'Mes courses', show: isCourier },
 ];
 

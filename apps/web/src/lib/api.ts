@@ -164,6 +164,16 @@ export function canReadDashboard(user: AuthUserDto | null): boolean {
   ]);
 }
 
+/** Rapports Phase 7 — Admin / Gérant / Comptable / Super Admin */
+export function canReadReports(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'ACCOUNTANT',
+  ]);
+}
+
 async function throwApiError(res: Response): Promise<never> {
   const body = (await res.json().catch(() => null)) as {
     message?: string | string[];
@@ -498,3 +508,66 @@ export type DashboardData = {
   }>;
   distinctions: Record<string, string>;
 };
+
+export type ReportMeta = {
+  kinds: Array<{ id: string; label: string; description: string }>;
+  periods: Array<{ id: string; label: string }>;
+  formats: string[];
+  roles: string[];
+};
+
+export type ReportPayload = {
+  type: string;
+  label: string;
+  description: string;
+  period: { preset: string; from: string; to: string };
+  generatedAt: string;
+  currency: string;
+  data: Record<string, unknown>;
+  distinctions?: Record<string, string>;
+};
+
+/** Télécharge un export PDF/Excel réel (blob) depuis l’API. */
+export async function downloadReportExport(params: {
+  token: string;
+  type: string;
+  period: string;
+  dateFrom: string;
+  dateTo: string;
+  format: 'pdf' | 'xlsx';
+}): Promise<void> {
+  const q = new URLSearchParams({
+    type: params.type,
+    period: params.period,
+    dateFrom: params.dateFrom,
+    dateTo: params.dateTo,
+    format: params.format,
+  });
+  const res = await fetch(`${API_URL}/reports/export?${q}`, {
+    headers: { Authorization: `Bearer ${params.token}` },
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as {
+      message?: string | string[];
+    } | null;
+    const message = Array.isArray(body?.message)
+      ? body.message.join(', ')
+      : body?.message || `Erreur HTTP ${res.status}`;
+    throw new Error(message);
+  }
+  const blob = await res.blob();
+  if (!blob.size) throw new Error('Fichier d’export vide');
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename =
+    match?.[1] ||
+    `eclat-plus-${params.type}.${params.format === 'pdf' ? 'pdf' : 'xlsx'}`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
