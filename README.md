@@ -42,11 +42,19 @@ Voir `.env.example` :
 ```bash
 PORT=3001
 VITE_API_URL=                 # vide = relative /api (proxy Vite ou même hôte)
-# Prod APK :
-# VITE_API_URL=https://votre-api-publique
+# Tunnel public actuel (éphémère) :
+# VITE_API_URL=https://eafaf42e44a408.app.lhr.life
 ```
 
-Base SQLite : `server/data/eclat.db` (créée au premier démarrage).
+Base SQLite : `data/eclat-plus.sqlite` (créée au premier démarrage).
+
+### HTTPS public (tunnel)
+
+- Primaire : https://eafaf42e44a408.app.lhr.life  
+- Secours : https://better-cycles-invite.loca.lt  
+- Local : http://127.0.0.1:3001  
+
+Ces tunnels durent tant que la VM / le process tunnel tourne.
 
 ## Règles métier clés
 
