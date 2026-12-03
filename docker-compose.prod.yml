@@ -1,0 +1,54 @@
+# Déploiement typique VPS : Postgres + API
+# Usage :
+#   cp .env.example .env   # renseigner JWT_SECRET, DATABASE_URL, CORS_ORIGIN
+#   docker compose -f docker-compose.prod.yml up -d --build
+# Puis migrations depuis un one-shot ou CI :
+#   docker compose -f docker-compose.prod.yml run --rm api \
+#     sh -c "cd /app && pnpm --filter @eclat-plus/api exec prisma migrate deploy --schema=../../prisma/schema.prisma"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-eclat}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-eclat_plus}
+    volumes:
+      - eclat_pg_data_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-eclat} -d ${POSTGRES_DB:-eclat_plus}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - eclat
+
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-eclat}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-eclat_plus}?schema=public
+      API_PORT: 3001
+      API_PREFIX: api/v1
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://app.example.com}
+      STORE_NAME: ${STORE_NAME:-ECLAT-PLUS}
+      STORE_TIMEZONE: ${STORE_TIMEZONE:-Africa/Abidjan}
+      CURRENCY: XOF
+    ports:
+      - "${API_HOST_PORT:-3001}:3001"
+    networks:
+      - eclat
+
+volumes:
+  eclat_pg_data_prod:
+
+networks:
+  eclat:

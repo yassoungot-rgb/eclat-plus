@@ -21,9 +21,13 @@ export class AuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  async login(dto: LoginDto) {
+  async login(
+    dto: LoginDto,
+    meta?: { ip?: string; userAgent?: string },
+  ) {
+    const username = dto.username.trim();
     const user = await this.prisma.user.findUnique({
-      where: { username: dto.username.trim() },
+      where: { username },
       include: {
         roles: {
           include: {
@@ -37,19 +41,34 @@ export class AuthService {
       },
     });
 
+    const deny = async (reason: string) => {
+      await this.prisma.auditLog.create({
+        data: {
+          userId: user?.id ?? null,
+          action: 'LOGIN_FAIL',
+          entity: 'User',
+          entityId: user?.id ?? null,
+          afterJson: { username, reason },
+          ip: meta?.ip,
+          userAgent: meta?.userAgent,
+        },
+      });
+      throw new UnauthorizedException('Identifiants invalides');
+    };
+
     if (!user || !user.isActive) {
-      throw new UnauthorizedException('Identifiants invalides');
+      await deny(!user ? 'unknown_user' : 'inactive');
     }
 
-    const ok = await bcrypt.compare(dto.password, user.passwordHash);
+    const ok = await bcrypt.compare(dto.password, user!.passwordHash);
     if (!ok) {
-      throw new UnauthorizedException('Identifiants invalides');
+      await deny('bad_password');
     }
 
-    const authUser = this.toAuthUser(user);
+    const authUser = this.toAuthUser(user!);
     const payload: JwtPayload = {
-      sub: user.id,
-      username: user.username,
+      sub: user!.id,
+      username: user!.username,
       roles: authUser.roles,
     };
 
@@ -57,11 +76,13 @@ export class AuthService {
 
     await this.prisma.auditLog.create({
       data: {
-        userId: user.id,
+        userId: user!.id,
         action: 'LOGIN',
         entity: 'User',
-        entityId: user.id,
-        afterJson: { username: user.username },
+        entityId: user!.id,
+        afterJson: { username: user!.username },
+        ip: meta?.ip,
+        userAgent: meta?.userAgent,
       },
     });
 

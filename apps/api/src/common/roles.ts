@@ -162,3 +162,16 @@ export const PURCHASES_PAY_ROLES: RoleCode[] = [
   'MANAGER',
   'ACCOUNTANT',
 ];
+
+/** Lecture utilisateurs */
+export const USERS_READ_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+];
+
+/** Création / désactivation / assignation de rôles */
+export const USERS_WRITE_ROLES: RoleCode[] = ['SUPER_ADMIN', 'ADMIN'];
+
+/** Consultation journal d’audit */
+export const AUDIT_READ_ROLES: RoleCode[] = ['SUPER_ADMIN', 'ADMIN'];
