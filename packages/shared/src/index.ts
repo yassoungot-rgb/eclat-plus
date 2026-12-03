@@ -20,6 +20,49 @@ export type RoleCode = (typeof ROLE_CODES)[number];
 export const ORDER_SOURCES = ['PHONE', 'TIKTOK_LIVE', 'IN_STORE'] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 
+export const ORDER_STATUSES = [
+  'NEW',
+  'PENDING_CONFIRMATION',
+  'CONFIRMED',
+  'PREPARING',
+  'READY_FOR_DELIVERY',
+  'ASSIGNED',
+  'OUT_FOR_DELIVERY',
+  'DELIVERED',
+  'DELIVERY_FAILED',
+  'RETURNED_TO_STORE',
+  'CANCELLED',
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/** Statuts modifiables (contenu) avant livraison avancée */
+export const ORDER_EDITABLE_STATUSES: OrderStatus[] = [
+  'NEW',
+  'PENDING_CONFIRMATION',
+];
+
+/** Transitions Phase 4 (sans affectation livreur) */
+export const ORDER_PHASE4_TRANSITIONS: Partial<
+  Record<OrderStatus, OrderStatus[]>
+> = {
+  NEW: ['PENDING_CONFIRMATION', 'CONFIRMED', 'CANCELLED'],
+  PENDING_CONFIRMATION: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['PREPARING', 'CANCELLED'],
+  PREPARING: ['READY_FOR_DELIVERY', 'CANCELLED'],
+  READY_FOR_DELIVERY: ['CANCELLED'],
+};
+
+export const PAYMENT_STATUSES = [
+  'UNPAID',
+  'PARTIAL',
+  'PAID',
+  'REFUNDED',
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+/** V1 tout-ou-rien : seuls unpaid / paid exposés */
+export const PAYMENT_STATUSES_V1 = ['UNPAID', 'PAID'] as const;
+
 export const PAYMENT_METHODS = [
   'CASH',
   'WAVE',

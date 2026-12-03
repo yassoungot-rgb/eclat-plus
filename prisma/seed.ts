@@ -1,4 +1,10 @@
-import { PrismaClient, StockMovementType } from '@prisma/client';
+import {
+  OrderSource,
+  OrderStatus,
+  PaymentStatus,
+  PrismaClient,
+  StockMovementType,
+} from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -65,6 +71,8 @@ const PERMISSIONS: Array<{ code: string; module: string; description: string }> 
     { code: 'orders.create', module: 'orders', description: 'Créer une commande' },
     { code: 'orders.read', module: 'orders', description: 'Voir les commandes' },
     { code: 'orders.cancel', module: 'orders', description: 'Annuler une commande' },
+    { code: 'customers.read', module: 'customers', description: 'Voir les clients' },
+    { code: 'customers.manage', module: 'customers', description: 'CRUD clients' },
     { code: 'deliveries.manage', module: 'deliveries', description: 'Gérer les livraisons' },
     { code: 'deliveries.run', module: 'deliveries', description: 'Exécuter missions livreur' },
     { code: 'catalog.read', module: 'catalog', description: 'Voir catégories / marques / produits' },
@@ -89,6 +97,8 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'orders.create',
     'orders.read',
     'orders.cancel',
+    'customers.read',
+    'customers.manage',
     'deliveries.manage',
     'catalog.read',
     'catalog.manage',
@@ -106,6 +116,8 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'orders.create',
     'orders.read',
     'orders.cancel',
+    'customers.read',
+    'customers.manage',
     'deliveries.manage',
     'catalog.read',
     'catalog.manage',
@@ -118,6 +130,8 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'auth.login',
     'orders.create',
     'orders.read',
+    'customers.read',
+    'customers.manage',
     'deliveries.manage',
     'catalog.read',
     'stock.read',
@@ -129,6 +143,7 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'stock.read',
     'stock.adjust',
     'orders.read',
+    'customers.read',
   ],
   DELIVERY: ['auth.login', 'deliveries.run', 'orders.read'],
   ACCOUNTANT: [
@@ -137,6 +152,7 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'finance.close_day',
     'reports.read',
     'orders.read',
+    'customers.read',
   ],
 };
 
@@ -379,8 +395,128 @@ async function seedCatalog(superAdminId: string) {
   }
 }
 
+async function seedCustomersAndOrders(superAdminId: string) {
+  const customers = [
+    {
+      name: 'Aminata Koné',
+      phone: '0707123456',
+      city: 'Cocody',
+      address: 'Riviera Palmeraie',
+      notes: 'Cliente TikTok régulière',
+    },
+    {
+      name: 'Yves Kouassi',
+      phone: '0505987654',
+      city: 'Yopougon',
+      address: 'Siporex',
+      notes: 'Commandes téléphone',
+    },
+    {
+      name: 'Fatou Diallo',
+      phone: '0101234567',
+      city: 'Plateau',
+      address: 'Avenue Crosson',
+      notes: 'Passage magasin',
+    },
+  ];
+
+  const customerIds: string[] = [];
+  for (const c of customers) {
+    const existing = await prisma.customer.findFirst({
+      where: { phone: c.phone },
+    });
+    if (existing) {
+      customerIds.push(existing.id);
+      continue;
+    }
+    const created = await prisma.customer.create({ data: c });
+    customerIds.push(created.id);
+  }
+
+  const seqSetting = await prisma.setting.findUnique({
+    where: { key: 'orders.next_seq' },
+  });
+  if (!seqSetting) {
+    await prisma.setting.create({
+      data: { key: 'orders.next_seq', valueJson: 1 },
+    });
+  }
+
+  const existingDemo = await prisma.order.findFirst({
+    where: { notes: 'Seed démo Phase 4' },
+  });
+  if (existingDemo) return;
+
+  const serum = await prisma.product.findUnique({ where: { sku: 'SOI-VC-30' } });
+  const lipstick = await prisma.product.findUnique({
+    where: { sku: 'MAQ-RA-01' },
+  });
+  if (!serum || !lipstick) return;
+
+  let next = 1;
+  const setting = await prisma.setting.findUnique({
+    where: { key: 'orders.next_seq' },
+  });
+  if (setting && typeof setting.valueJson === 'number') {
+    next = setting.valueJson;
+  }
+
+  const number = `ECLAT-${String(next).padStart(6, '0')}`;
+  const line1 = {
+    productId: serum.id,
+    productName: serum.name,
+    sku: serum.sku,
+    quantity: 1,
+    unitPrice: serum.salePrice,
+    discount: 0,
+    lineTotal: serum.salePrice,
+  };
+  const line2 = {
+    productId: lipstick.id,
+    productName: lipstick.name,
+    sku: lipstick.sku,
+    quantity: 2,
+    unitPrice: lipstick.salePrice,
+    discount: 500,
+    lineTotal: lipstick.salePrice * 2 - 500,
+  };
+  const subtotal = line1.lineTotal + line2.lineTotal;
+  const deliveryFee = 1500;
+  const discountAmount = 0;
+  const total = subtotal - discountAmount + deliveryFee;
+
+  await prisma.order.create({
+    data: {
+      number,
+      source: OrderSource.PHONE,
+      status: OrderStatus.NEW,
+      paymentStatus: PaymentStatus.UNPAID,
+      customerId: customerIds[0],
+      customerName: customers[0].name,
+      customerPhone: customers[0].phone,
+      subtotal,
+      discountAmount,
+      deliveryFee,
+      total,
+      notes: 'Seed démo Phase 4',
+      requiresDelivery: true,
+      deliveryAddress: customers[0].address,
+      deliveryCity: customers[0].city,
+      deliveryDistrict: 'Riviera 2',
+      createdById: superAdminId,
+      items: { create: [line1, line2] },
+    },
+  });
+
+  await prisma.setting.upsert({
+    where: { key: 'orders.next_seq' },
+    create: { key: 'orders.next_seq', valueJson: next + 1 },
+    update: { valueJson: next + 1 },
+  });
+}
+
 async function main() {
-  console.log('🌱 Seed ECLAT-PLUS Phase 3…');
+  console.log('🌱 Seed ECLAT-PLUS Phase 4…');
 
   for (const role of ROLES) {
     await prisma.role.upsert({
@@ -457,6 +593,15 @@ async function main() {
     roles: allRoles,
   });
 
+  await upsertUserWithRole({
+    username: process.env.SEED_SALES_USERNAME?.trim() || 'vendeur',
+    password: process.env.SEED_SALES_PASSWORD?.trim() || 'vendeur123',
+    name: 'Awa Agent',
+    email: 'vendeur@eclat-plus.local',
+    roleCode: 'SALES_AGENT',
+    roles: allRoles,
+  });
+
   await prisma.cashRegister.upsert({
     where: { name: 'Caisse principale' },
     create: { name: 'Caisse principale', isActive: true },
@@ -481,11 +626,13 @@ async function main() {
   }
 
   await seedCatalog(superAdmin.id);
+  await seedCustomersAndOrders(superAdmin.id);
 
   console.log('✅ Seed terminé');
   console.log(`   Super Admin : ${username}`);
   console.log('   Stock Manager : stock (voir .env.example)');
-  console.log('   Catalogue cosmétiques CI + mouvements initiaux');
+  console.log('   Agent commercial : vendeur (voir .env.example)');
+  console.log('   Catalogue + clients / commande démo Phase 4');
   console.log('   Caisse : Caisse principale');
 }
 

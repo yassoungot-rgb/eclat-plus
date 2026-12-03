@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react';
 import { BRAND_NAME, type AuthUserDto } from '@eclat-plus/shared';
 import {
   canReadCatalog,
+  canReadCustomers,
+  canReadOrders,
   clearSession,
   fetchMe,
   getStoredToken,
@@ -13,14 +15,18 @@ import {
   logoutRequest,
 } from '@/lib/api';
 
-const NAV = [
-  { href: '/home', label: 'Accueil' },
-  { href: '/products', label: 'Produits' },
-  { href: '/categories', label: 'Catégories' },
-  { href: '/brands', label: 'Marques' },
-  { href: '/stock/movements', label: 'Mouvements' },
-  { href: '/stock/alerts', label: 'Alertes' },
-] as const;
+type NavItem = { href: string; label: string; show: (u: AuthUserDto) => boolean };
+
+const NAV: NavItem[] = [
+  { href: '/home', label: 'Accueil', show: () => true },
+  { href: '/products', label: 'Produits', show: canReadCatalog },
+  { href: '/categories', label: 'Catégories', show: canReadCatalog },
+  { href: '/brands', label: 'Marques', show: canReadCatalog },
+  { href: '/stock/movements', label: 'Mouvements', show: canReadCatalog },
+  { href: '/stock/alerts', label: 'Alertes', show: canReadCatalog },
+  { href: '/customers', label: 'Clients', show: canReadCustomers },
+  { href: '/orders', label: 'Commandes', show: canReadOrders },
+];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -38,14 +44,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (cached) setUser(cached);
 
     fetchMe(token)
-      .then((me) => {
-        if (!canReadCatalog(me)) {
-          // Livreur / comptable : pas d’accès catalogue Phase 3
-          setUser(me);
-        } else {
-          setUser(me);
-        }
-      })
+      .then((me) => setUser(me))
       .catch(() => {
         clearSession();
         router.replace('/login');
@@ -70,7 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!user) return null;
 
-  const showCatalogNav = canReadCatalog(user);
+  const items = NAV.filter((item) => item.show(user));
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[240px_1fr]">
@@ -82,9 +81,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {user.name} · {user.roles.join(', ')}
         </p>
 
-        {showCatalogNav ? (
+        {items.length > 0 ? (
           <nav className="mt-6 flex flex-wrap gap-2 lg:flex-col lg:gap-1">
-            {NAV.map((item) => {
+            {items.map((item) => {
               const active =
                 pathname === item.href ||
                 (item.href !== '/home' && pathname.startsWith(item.href));
@@ -105,7 +104,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
         ) : (
           <p className="mt-6 text-sm text-[var(--brand-muted)]">
-            Votre rôle n’a pas accès au catalogue Phase 3.
+            Aucun module accessible pour votre rôle.
           </p>
         )}
 
