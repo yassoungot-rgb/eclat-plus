@@ -414,54 +414,59 @@ app.get('/api/auth/me', auth, (req, res) => {
   res.json({ user, roleAccess: loadRoleAccess() })
 })
 
+/** Metadata only — no business datasets (those use requireModule GET routes below). */
 app.get('/api/bootstrap', auth, (req, res) => {
   const user = reqUser(req)
-  const can = (modulePath: string) => roleHasModule(user.role, modulePath)
-  const includeCost = can('/stock') || can('/rapports')
-  const wantProducts = can('/stock') || can('/ventes') || can('/rapports')
-  const wantSales = can('/ventes') || can('/rapports')
-  const wantMovements = can('/stock') || can('/rapports')
-  const wantDeliveries = can('/livraisons')
-  const wantLivreursFull = can('/livreurs')
-  const wantLivreursSummary = can('/ventes') || can('/livraisons')
-
-  const products = wantProducts
-    ? (db.prepare('SELECT * FROM products ORDER BY name').all() as Record<string, unknown>[]).map((r) =>
-        mapProductForRole(r, includeCost),
-      )
-    : []
-  const sales = wantSales
-    ? (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(mapSale)
-    : []
-  let deliveries: ReturnType<typeof mapDelivery>[] = []
-  if (wantDeliveries) {
-    deliveries = (
-      db.prepare('SELECT * FROM deliveries ORDER BY created_at DESC').all() as Record<string, unknown>[]
-    ).map(mapDelivery)
-    if (user.role === 'livreur') {
-      deliveries = user.livreurId ? deliveries.filter((d) => d.carrierId === user.livreurId) : []
-    }
-  }
-  const movements = wantMovements
-    ? (db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(
-        mapMovement,
-      )
-    : []
-  const livreurRows = db.prepare('SELECT * FROM livreurs ORDER BY name').all() as Record<string, unknown>[]
-  const livreurs = wantLivreursFull
-    ? livreurRows.map(mapLivreur)
-    : wantLivreursSummary
-      ? livreurRows.map(mapLivreurSummary)
-      : []
-  const canManageUsers = user.role === 'superadmin' || user.role === 'admin'
-  const users = canManageUsers
-    ? (db.prepare('SELECT * FROM users ORDER BY name').all() as Record<string, unknown>[]).map(mapUser)
-    : []
   res.json({
-    data: { products, sales, deliveries, movements, livreurs, version: 8 },
-    users,
+    data: { products: [], sales: [], deliveries: [], movements: [], livreurs: [], version: 8 },
+    users: [],
     roleAccess: loadRoleAccess(),
+    modules: {
+      stock: roleHasModule(user.role, '/stock'),
+      ventes: roleHasModule(user.role, '/ventes'),
+      livraisons: roleHasModule(user.role, '/livraisons'),
+      livreurs: roleHasModule(user.role, '/livreurs'),
+      rapports: roleHasModule(user.role, '/rapports'),
+      utilisateurs: roleHasModule(user.role, '/utilisateurs') || user.role === 'admin',
+    },
   })
+})
+
+app.get('/api/products', auth, requireModule('/stock', '/ventes', '/rapports'), (req, res) => {
+  const user = reqUser(req)
+  const includeCost = roleHasModule(user.role, '/stock') || roleHasModule(user.role, '/rapports')
+  const products = (db.prepare('SELECT * FROM products ORDER BY name').all() as Record<string, unknown>[]).map(
+    (r) => mapProductForRole(r, includeCost),
+  )
+  res.json({ products })
+})
+
+app.get('/api/sales', auth, requireModule('/ventes', '/rapports'), (_req, res) => {
+  const sales = (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(
+    mapSale,
+  )
+  res.json({ sales })
+})
+
+app.get('/api/movements', auth, requireModule('/stock', '/rapports'), (_req, res) => {
+  const movements = (
+    db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[]
+  ).map(mapMovement)
+  res.json({ movements })
+})
+
+app.get('/api/deliveries', auth, requireModule('/livraisons'), (req, res) => {
+  const user = reqUser(req)
+  let rows: Record<string, unknown>[]
+  if (user.role === 'livreur') {
+    if (!user.livreurId) return res.json({ deliveries: [] })
+    rows = db
+      .prepare('SELECT * FROM deliveries WHERE carrier_id = ? ORDER BY created_at DESC')
+      .all(user.livreurId) as Record<string, unknown>[]
+  } else {
+    rows = db.prepare('SELECT * FROM deliveries ORDER BY created_at DESC').all() as Record<string, unknown>[]
+  }
+  res.json({ deliveries: rows.map(mapDelivery) })
 })
 
 app.post('/api/products', auth, requireModule('/stock'), (req, res) => {

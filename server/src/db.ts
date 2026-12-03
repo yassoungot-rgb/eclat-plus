@@ -1,14 +1,15 @@
 import Database from 'better-sqlite3'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-
-/** Runtime data lives under server/.runtime (never under dist/ or a web-served folder). */
+/**
+ * SQLite lives OUTSIDE the app package (tmpdir by default) so Cursor Apps
+ * static hosting cannot expose it at a URL matching a project path.
+ */
 export const runtimeDir = process.env.ECLAT_DATA_DIR
   ? path.resolve(process.env.ECLAT_DATA_DIR)
-  : path.resolve(__dirname, '../.runtime')
+  : path.join(os.tmpdir(), 'eclat-plus-data')
 
 const dbPath = process.env.SQLITE_PATH || path.join(runtimeDir, 'eclat-plus.sqlite')
 

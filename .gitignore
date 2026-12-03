@@ -15,15 +15,14 @@ dist-ssr
 .env.production
 .env.*.local
 
-# Runtime data (never commit; never under dist/)
-data/*.sqlite
-data/*.sqlite-*
-data/*.db
-data/*.db-*
-data/seed-credentials.txt
+# Runtime data — must never live under web-served paths
+data/
 server/.runtime/
-server/data/*.db
-server/data/*.db-*
+server/data/
+*.sqlite
+*.sqlite-*
+seed-credentials.txt
+
 
 # Android / Capacitor build
 android/.gradle

@@ -37,11 +37,11 @@ Voir `.env.example` :
 PORT=3001
 VITE_API_URL=                 # vide = relative /api (proxy Vite ou même hôte)
 CORS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
-# ECLAT_DATA_DIR=             # défaut : server/.runtime (hors chemins web)
+# ECLAT_DATA_DIR=             # défaut : $TMPDIR/eclat-plus-data (hors arbre app)
 # SQLITE_PATH=                # défaut : $ECLAT_DATA_DIR/eclat-plus.sqlite
 ```
 
-Base SQLite : `server/.runtime/eclat-plus.sqlite` (hors `dist/` / non servi en static).
+Base SQLite : hors arbre du projet (`os.tmpdir()/eclat-plus-data/` par défaut) — jamais sous `dist/` ni un chemin URL-servable.
 
 ### HTTPS public (tunnel)
 
