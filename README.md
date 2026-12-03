@@ -1,93 +1,102 @@
-# ECLAT PLUS (Gest-Eclait+)
+# ECLAT-PLUS
 
-Gestion boutique cosmétique en français : stock, ventes, livraisons, livreurs, rapports, auth multi-rôles.
+Logiciel de gestion pour boutique physique de cosmétiques (Côte d’Ivoire).  
+**Pas d’e-commerce.** Marque UI : **ECLAT-PLUS**.
 
-Stack : **Vite + React + TypeScript** (web) · **Express + SQLite** (API) · **Capacitor Android** (APK livreur).
+Stack cible (Phase 2) : **pnpm + Turborepo** · NestJS (`apps/api`) · Next.js App Router (`apps/web`) · PostgreSQL + Prisma · package partagé (`packages/shared`).
 
-## Lancer en local
+Le prototype Vite/Express/SQLite/Capacitor est conservé sous [`legacy/`](./legacy/) pour la migration de données.
+
+## Prérequis
+
+- Node.js **20+**
+- [pnpm](https://pnpm.io/) **9+** (le repo pinne `packageManager`)
+- Docker + Docker Compose **ou** PostgreSQL 16 local
+- Git
+
+## Installation locale
 
 ```bash
-cd /agent/gest-eclait
-npm install
-npm run dev
+# 1. Cloner et entrer dans le dépôt
+git clone https://github.com/yassoungot-rgb/eclat-plus.git
+cd eclat-plus
+
+# 2. Variables d’environnement
+cp .env.example .env
+# Adapter JWT_SECRET et éventuellement DATABASE_URL / SEED_*
+
+# 3. Dépendances
+pnpm install
+
+# 4. Base de données
+docker compose up -d postgres
+# (optionnel) docker compose --profile redis up -d
+
+# 5. Migrations + seed
+pnpm --filter @eclat-plus/api exec prisma migrate deploy --schema=../../prisma/schema.prisma
+pnpm --filter @eclat-plus/api exec prisma db seed --schema=../../prisma/schema.prisma
+
+# 6. Générer le client Prisma + builder le package partagé
+pnpm --filter @eclat-plus/shared build
+pnpm --filter @eclat-plus/api exec prisma generate --schema=../../prisma/schema.prisma
+
+# 7. Développement
+pnpm dev
 ```
 
-- Web : http://127.0.0.1:5173 (proxy `/api` → API)
-- API : http://127.0.0.1:3001
+Services :
 
-Scripts utiles :
+| Service | URL |
+|---------|-----|
+| Web | http://localhost:3000 |
+| API | http://localhost:3001/api/v1 |
+| Swagger | http://localhost:3001/api/docs |
+| Health | http://localhost:3001/api/v1/health |
+
+## Compte seed (développement)
+
+Documenté uniquement dans [`.env.example`](./.env.example) (jamais de secrets commités dans `.env`) :
+
+| Variable | Défaut exemple |
+|----------|----------------|
+| `SEED_SUPERADMIN_USERNAME` | `superadmin` |
+| `SEED_SUPERADMIN_PASSWORD` | `super123` |
+
+Rôle : **SUPER_ADMIN**. Une caisse « Caisse principale » est créée au seed.
+
+## Scripts utiles
 
 | Commande | Effet |
 |----------|--------|
-| `npm run dev` | API + Vite en parallèle |
-| `npm run dev:api` | API seule |
-| `npm run build` | Build web → `dist/` |
-| `npm start` | API prod (sert aussi `dist/`) |
-| `npm run cap:sync` | Build + sync Capacitor Android |
-
-### Comptes démo
-
-| Identifiant | Mot de passe | Rôle |
-|-------------|--------------|------|
-| `superadmin` | `super123` | Super Admin (annulation ventes) |
-| `admin` | `admin123` | Admin |
-| `vendeur` | `vendeur123` | Vendeur |
-| `stock` | `stock123` | Magasinier |
-| `livreur` | `livreur123` | Livreur (Jean) |
-
-### Variables d’environnement
-
-Voir `.env.example` :
-
-```bash
-PORT=3001
-VITE_API_URL=                 # vide = relative /api (proxy Vite ou même hôte)
-# Tunnel public actuel (éphémère) :
-# VITE_API_URL=https://eafaf42e44a408.app.lhr.life
-```
-
-Base SQLite : `data/eclat-plus.sqlite` (créée au premier démarrage).
-
-### HTTPS public (tunnel)
-
-- Primaire : https://eafaf42e44a408.app.lhr.life  
-- Secours : https://better-cycles-invite.loca.lt  
-- Local : http://127.0.0.1:3001  
-
-Ces tunnels durent tant que la VM / le process tunnel tourne.
-
-## Règles métier clés
-
-- Reçus : `ECLAT-######`
-- Paiements : espèces, Wave, mobile money, carte, crédit (COD)
-- COD : vente `en_attente` jusqu’à livraison ; statut livraison **livrée** → vente **payée**
-- CA rapporté sur la **date de création** de la vente (pas la date de paiement)
-- Super Admin : bouton **Annuler** (UI rouge) ; vente annulée exclue du CA
-- Téléphones CI : préfixes `01` / `05` / `07`
-- Branding : corail `#E34234`, menthe `#F1F9F5`, logo circulaire, Fraunces + Manrope
-
-## APK livreur
-
-Prérequis : JDK 17+, Android SDK, Node.
-
-```bash
-export VITE_API_URL=https://<votre-api-publique>
-npm install
-npm run build
-npx cap sync android
-cd android && ./gradlew assembleDebug
-# → android/app/build/outputs/apk/debug/app-debug.apk
-```
-
-Détails : plan APK dans le store projet (`docs/apk-livreur.md`).
+| `pnpm dev` | API Nest + web Next en parallèle (Turbo) |
+| `pnpm build` | Build monorepo |
+| `pnpm test` | Tests (auth API) |
+| `pnpm db:migrate:dev` | Migration interactive |
+| `pnpm db:seed` | Rejouer le seed |
 
 ## Structure
 
+```text
+apps/api          NestJS — auth JWT, Swagger, health
+apps/web          Next.js — login réel + écran connecté
+packages/shared   Enums / helpers FCFA / types auth
+prisma/           Schéma, migrations, seed
+legacy/           Ancien prototype (source migration)
+tooling/scripts/  Plan migration SQLite → Postgres
+docs/             Notes techniques repo
 ```
-gest-eclait/
-  src/           # UI React (FR)
-  server/src/    # Express + SQLite
-  android/       # Projet Capacitor
-  public/logo.*  # Branding
-  dist/          # Build web (servi par l’API en prod)
-```
+
+## Migration depuis le prototype
+
+Voir [`tooling/scripts/migrate-from-legacy.md`](./tooling/scripts/migrate-from-legacy.md).
+
+## Décisions métier V1 (rappel)
+
+- CA = commandes **payées / livrées** seulement  
+- Une caisse / un magasin  
+- Acomptes : **tout-ou-rien**  
+- Rôles : SUPER_ADMIN, ADMIN, MANAGER, SALES_AGENT, STOCK_MANAGER, DELIVERY, ACCOUNTANT  
+
+## Hors scope Phase 2
+
+Modules métier (commandes, livraisons, stocks, finances UI), mobile Expo, boutons de navigation fictifs.

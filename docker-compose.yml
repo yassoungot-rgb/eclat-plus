@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: eclat-plus-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: eclat
+      POSTGRES_PASSWORD: eclat_dev
+      POSTGRES_DB: eclat_plus
+    ports:
+      - "5432:5432"
+    volumes:
+      - eclat_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eclat -d eclat_plus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optionnel — utile pour files d’attente / cache en phases ultérieures
+  redis:
+    image: redis:7-alpine
+    container_name: eclat-plus-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    profiles:
+      - redis
+
+volumes:
+  eclat_pg_data:

@@ -1,0 +1,636 @@
+// ECLAT-PLUS — schéma Prisma Phase 2
+// Base : docs/schema-prisma-draft.prisma (Phase 1) + décisions validées.
+// Montants : entiers FCFA (Int). Pas d'e-commerce.
+// Diffs vs draft : voir docs/schema-phase2-diffs.md
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum OrderSource {
+  PHONE
+  TIKTOK_LIVE
+  IN_STORE
+}
+
+enum OrderStatus {
+  NEW
+  PENDING_CONFIRMATION
+  CONFIRMED
+  PREPARING
+  READY_FOR_DELIVERY
+  ASSIGNED
+  OUT_FOR_DELIVERY
+  DELIVERED
+  DELIVERY_FAILED
+  RETURNED_TO_STORE
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  WAVE
+  ORANGE_MONEY
+  MTN_MONEY
+  MOOV_MONEY
+  BANK_TRANSFER
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  REFUNDED
+}
+
+/// Distingue vente encaissée, collecte terrain, reversement caisse (anti double comptage)
+enum PaymentKind {
+  SALE_RECEIPT
+  DELIVERY_COLLECT
+  COURIER_REMITTANCE
+  OTHER
+}
+
+enum StockMovementType {
+  IN
+  OUT
+  RESERVE
+  RELEASE
+  RETURN
+  ADJUSTMENT
+  INVENTORY
+}
+
+enum ReservationStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+}
+
+enum AssignmentStatus {
+  ASSIGNED
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELLED
+  REASSIGNED
+}
+
+enum CashTxType {
+  OPENING
+  IN
+  OUT
+  REMITTANCE
+  CLOSING_ADJUST
+}
+
+enum ClosingStatus {
+  DRAFT
+  CLOSED
+}
+
+enum PurchaseStatus {
+  DRAFT
+  ORDERED
+  RECEIVED
+  CANCELLED
+}
+
+// ─── Auth / RBAC ─────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  username     String   @unique
+  email        String?  @unique
+  phone        String?
+  passwordHash String
+  isActive     Boolean  @default(true)
+  /// Profil livreur étendu (pièces, contacts) — JSON souple V1
+  courierProfile Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  roles                 UserRole[]
+  ordersCreated         Order[]              @relation("OrderCreatedBy")
+  ordersCancelled       Order[]              @relation("OrderCancelledBy")
+  deliveryAssignments   DeliveryAssignment[] @relation("AssignmentCourier")
+  assignedBy            DeliveryAssignment[] @relation("AssignmentAssignedBy")
+  deliveryPayments      DeliveryPayment[]    @relation("DeliveryPaymentCollectedBy")
+  paymentsRecorded      Payment[]            @relation("PaymentRecordedBy")
+  stockMovements        StockMovement[]
+  expensesCreated       Expense[]
+  cashTransactions      CashTransaction[]
+  closingsClosed        DailyClosing[]       @relation("ClosingClosedBy")
+  auditLogs             AuditLog[]
+  purchasesCreated      Purchase[]
+
+  @@index([isActive])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  /// SUPER_ADMIN | ADMIN | MANAGER | SALES_AGENT | STOCK_MANAGER | DELIVERY | ACCOUNTANT
+  code        String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  code        String   @unique /// ex: orders.create, finance.close_day, stock.adjust
+  module      String
+  description String?
+  createdAt   DateTime @default(now())
+
+  roles RolePermission[]
+}
+
+model UserRole {
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+// ─── Tiers ───────────────────────────────────────────────────────────────────
+
+model Customer {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  phone2    String?
+  email     String?
+  address   String?
+  city      String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders Order[]
+
+  @@index([phone])
+  @@index([name])
+}
+
+model Supplier {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  email     String?
+  address   String?
+  notes     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchases Purchase[]
+  products  Product[]
+
+  @@index([name])
+}
+
+// ─── Catalogue ───────────────────────────────────────────────────────────────
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  slug      String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+}
+
+model Brand {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+}
+
+model Product {
+  id               String   @id @default(cuid())
+  sku              String   @unique
+  name             String
+  description      String?
+  unit             String   @default("unité")
+  /// Prix de vente TTC en FCFA entiers
+  salePrice        Int
+  /// Coût d'achat unitaire FCFA (pour marge)
+  costPrice        Int      @default(0)
+  quantityOnHand   Int      @default(0)
+  quantityReserved Int      @default(0)
+  lowStockThreshold Int     @default(5)
+  isActive         Boolean  @default(true)
+  categoryId       String?
+  brandId          String?
+  preferredSupplierId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  category          Category?          @relation(fields: [categoryId], references: [id])
+  brand             Brand?             @relation(fields: [brandId], references: [id])
+  preferredSupplier Supplier?          @relation(fields: [preferredSupplierId], references: [id])
+  orderItems        OrderItem[]
+  purchaseItems     PurchaseItem[]
+  stockMovements    StockMovement[]
+  stockReservations StockReservation[]
+
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([isActive])
+  @@index([name])
+}
+
+// ─── Commandes ───────────────────────────────────────────────────────────────
+
+model Order {
+  id              String        @id @default(cuid())
+  number          String        @unique /// ex: ECLAT-000123
+  source          OrderSource
+  status          OrderStatus   @default(NEW)
+  paymentStatus   PaymentStatus @default(UNPAID)
+  customerId      String?
+  customerName    String?       /// snapshot si client occasionnel
+  customerPhone   String?
+  subtotal        Int           /// FCFA
+  discountAmount  Int           @default(0)
+  deliveryFee     Int           @default(0)
+  total           Int
+  notes           String?
+  requiresDelivery Boolean      @default(false)
+  deliveryAddress String?
+  deliveryCity    String?
+  createdById     String
+  cancelledById   String?
+  cancelledAt     DateTime?
+  cancelReason    String?
+  confirmedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  customer    Customer?   @relation(fields: [customerId], references: [id])
+  createdBy   User        @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  cancelledBy User?       @relation("OrderCancelledBy", fields: [cancelledById], references: [id])
+  items       OrderItem[]
+  delivery    Delivery?
+  payments    Payment[]
+  reservations StockReservation[]
+  stockMovements StockMovement[]
+
+  @@index([status, createdAt])
+  @@index([paymentStatus, createdAt])
+  @@index([source, createdAt])
+  @@index([customerId])
+  @@index([createdById])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id          String @id @default(cuid())
+  orderId     String
+  productId   String
+  productName String /// snapshot
+  sku         String /// snapshot
+  quantity    Int
+  unitPrice   Int
+  discount    Int    @default(0)
+  lineTotal   Int
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  reservations StockReservation[]
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+// ─── Livraisons ──────────────────────────────────────────────────────────────
+
+model Delivery {
+  id            String      @id @default(cuid())
+  orderId       String      @unique
+  trackingCode  String      @unique
+  status        OrderStatus @default(READY_FOR_DELIVERY)
+  address       String
+  city          String
+  recipientName String
+  recipientPhone String
+  deliveryFee   Int         @default(0)
+  notes         String?
+  deliveredAt   DateTime?
+  failedAt      DateTime?
+  returnedAt    DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  order        Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  assignments  DeliveryAssignment[]
+  payments     DeliveryPayment[]
+  stockMovements StockMovement[]
+
+  @@index([status, createdAt])
+  @@index([trackingCode])
+}
+
+model DeliveryAssignment {
+  id              String           @id @default(cuid())
+  deliveryId      String
+  courierUserId   String
+  assignedById    String
+  status          AssignmentStatus @default(ASSIGNED)
+  assignedAt      DateTime         @default(now())
+  acceptedAt      DateTime?
+  completedAt     DateTime?
+  notes           String?
+
+  delivery  Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  courier   User     @relation("AssignmentCourier", fields: [courierUserId], references: [id])
+  assignedBy User    @relation("AssignmentAssignedBy", fields: [assignedById], references: [id])
+
+  @@index([courierUserId, status])
+  @@index([deliveryId, assignedAt])
+}
+
+model DeliveryPayment {
+  id              String        @id @default(cuid())
+  deliveryId      String
+  collectedById   String
+  method          PaymentMethod
+  amount          Int
+  collectedAt     DateTime      @default(now())
+  /// Rempli quand l'argent est reversé en caisse (anti double comptage vente)
+  remittedAt      DateTime?
+  remittanceTxId  String?
+  notes           String?
+
+  delivery      Delivery         @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  collectedBy   User             @relation("DeliveryPaymentCollectedBy", fields: [collectedById], references: [id])
+  remittanceTx  CashTransaction? @relation(fields: [remittanceTxId], references: [id])
+
+  @@index([deliveryId])
+  @@index([collectedById, collectedAt])
+  @@index([remittedAt])
+}
+
+// ─── Stocks ──────────────────────────────────────────────────────────────────
+
+model StockReservation {
+  id          String            @id @default(cuid())
+  productId   String
+  orderId     String
+  orderItemId String
+  quantity    Int
+  status      ReservationStatus @default(ACTIVE)
+  createdAt   DateTime          @default(now())
+  releasedAt  DateTime?
+  consumedAt  DateTime?
+
+  product   Product   @relation(fields: [productId], references: [id])
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([productId, status])
+  @@index([orderId])
+  @@unique([orderItemId, status]) /// une réservation ACTIVE/CONSUMED/RELEASED par ligne — ajuster si multi-étapes
+}
+
+model StockMovement {
+  id            String            @id @default(cuid())
+  productId     String
+  type          StockMovementType
+  quantity      Int               /// toujours > 0 ; le sens est dans type
+  previousOnHand Int
+  newOnHand     Int
+  previousReserved Int?
+  newReserved   Int?
+  note          String?
+  orderId       String?
+  deliveryId    String?
+  purchaseId    String?
+  createdById   String?
+  createdAt     DateTime          @default(now())
+
+  product  Product   @relation(fields: [productId], references: [id])
+  order    Order?    @relation(fields: [orderId], references: [id])
+  delivery Delivery? @relation(fields: [deliveryId], references: [id])
+  purchase Purchase? @relation(fields: [purchaseId], references: [id])
+  createdBy User?    @relation(fields: [createdById], references: [id])
+
+  @@index([productId, createdAt])
+  @@index([type, createdAt])
+  @@index([orderId])
+  @@index([deliveryId])
+}
+
+// ─── Achats ──────────────────────────────────────────────────────────────────
+
+model Purchase {
+  id            String         @id @default(cuid())
+  number        String         @unique
+  supplierId    String
+  status        PurchaseStatus @default(DRAFT)
+  totalCost     Int            @default(0)
+  notes         String?
+  orderedAt     DateTime?
+  receivedAt    DateTime?
+  createdById   String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  supplier      Supplier       @relation(fields: [supplierId], references: [id])
+  createdBy     User           @relation(fields: [createdById], references: [id])
+  items         PurchaseItem[]
+  stockMovements StockMovement[]
+
+  @@index([supplierId, createdAt])
+  @@index([status])
+}
+
+model PurchaseItem {
+  id         String @id @default(cuid())
+  purchaseId String
+  productId  String
+  quantity   Int
+  unitCost   Int
+  lineTotal  Int
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id])
+
+  @@index([purchaseId])
+  @@index([productId])
+}
+
+// ─── Paiements & finances ────────────────────────────────────────────────────
+
+model Payment {
+  id            String        @id @default(cuid())
+  orderId       String?
+  kind          PaymentKind   @default(SALE_RECEIPT)
+  method        PaymentMethod
+  amount        Int
+  status        PaymentStatus @default(PAID)
+  paidAt        DateTime      @default(now())
+  reference     String?       /// réf Wave / OM / virement
+  notes         String?
+  recordedById  String
+  cashTxId      String?
+  createdAt     DateTime      @default(now())
+
+  order       Order?           @relation(fields: [orderId], references: [id])
+  recordedBy  User             @relation("PaymentRecordedBy", fields: [recordedById], references: [id])
+  cashTx      CashTransaction? @relation(fields: [cashTxId], references: [id])
+
+  @@index([orderId])
+  @@index([paidAt])
+  @@index([method, paidAt])
+  @@index([kind, paidAt])
+}
+
+model ExpenseCategory {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  expenses  Expense[]
+}
+
+model Expense {
+  id           String   @id @default(cuid())
+  categoryId   String
+  amount       Int
+  method       PaymentMethod @default(CASH)
+  description  String
+  spentAt      DateTime @default(now())
+  createdById  String
+  cashTxId     String?
+  createdAt    DateTime @default(now())
+
+  category  ExpenseCategory  @relation(fields: [categoryId], references: [id])
+  createdBy User             @relation(fields: [createdById], references: [id])
+  cashTx    CashTransaction? @relation(fields: [cashTxId], references: [id])
+
+  @@index([spentAt])
+  @@index([categoryId])
+}
+
+/// V1 : une seule caisse active par magasin (seed « Caisse principale »)
+model CashRegister {
+  id        String   @id @default(cuid())
+  name      String   @unique /// ex: Caisse principale
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  transactions CashTransaction[]
+  closings     DailyClosing[]
+}
+
+model CashTransaction {
+  id           String     @id @default(cuid())
+  registerId   String
+  type         CashTxType
+  method       PaymentMethod?
+  amount       Int
+  /// businessDate = jour comptable (timezone boutique)
+  businessDate DateTime   @db.Date
+  label        String?
+  createdById  String
+  createdAt    DateTime   @default(now())
+
+  register          CashRegister      @relation(fields: [registerId], references: [id])
+  createdBy         User              @relation(fields: [createdById], references: [id])
+  payments          Payment[]
+  expenses          Expense[]
+  deliveryPayments  DeliveryPayment[]
+
+  @@index([registerId, businessDate])
+  @@index([type, businessDate])
+  @@index([createdAt])
+}
+
+model DailyClosing {
+  id              String        @id @default(cuid())
+  registerId      String
+  businessDate    DateTime      @db.Date
+  status          ClosingStatus @default(DRAFT)
+  /// Bilan A–E + totaux par moyen de paiement (snapshot immuable à CLOSED)
+  openingBalance  Int
+  directReceipts  Int           /// B
+  remittances     Int           /// C
+  expensesTotal   Int           /// D
+  expectedBalance Int           /// E = A+B+C-D
+  countedBalance  Int?
+  variance        Int?
+  breakdownJson   Json?
+  notes           String?
+  closedById      String?
+  closedAt        DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  register CashRegister @relation(fields: [registerId], references: [id])
+  closedBy User?        @relation("ClosingClosedBy", fields: [closedById], references: [id])
+
+  @@unique([registerId, businessDate])
+  @@index([status, businessDate])
+}
+
+// ─── Audit & settings ────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String   /// CREATE | UPDATE | DELETE | STATUS_CHANGE | LOGIN | CLOSE_DAY...
+  entity     String   /// Order | Payment | StockMovement...
+  entityId   String?
+  beforeJson Json?
+  afterJson  Json?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+/// Clés seedées : store.name = "ECLAT-PLUS", currency = "XOF", timezone, ca.policy, payments.partial = false
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  valueJson Json
+  updatedAt DateTime @updatedAt
+}
