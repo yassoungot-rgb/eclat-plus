@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { db } from './db.js'
 import { hashPassword, validatePasswordPolicy } from './passwords.js'
+import { ROLE_MODE_MODULES } from './role-modes.js'
 
 function env(...keys: string[]) {
   for (const k of keys) {
@@ -10,18 +11,21 @@ function env(...keys: string[]) {
   return ''
 }
 
+function resetRoleAccessDefaults(roles: string[]) {
+  for (const role of roles) {
+    const modules = ROLE_MODE_MODULES[role]
+    if (!modules?.length) continue
+    db.prepare('DELETE FROM role_access WHERE role = ?').run(role)
+    const insert = db.prepare('INSERT OR IGNORE INTO role_access (role, route) VALUES (?, ?)')
+    for (const route of modules) insert.run(role, route)
+  }
+}
+
 /**
- * Provision / sync Super Admin from server env only (never via public HTTP).
- *
- * Password (required to create or sync):
+ * Provision / recover Super Admin from server env only.
  *   BOOTSTRAP_ADMIN_PASSWORD or ADMIN_PASSWORD
- * Username:
  *   BOOTSTRAP_ADMIN_USERNAME or ADMIN_LOGIN (default: admin)
- * Name:
  *   BOOTSTRAP_ADMIN_NAME (default: Super Admin)
- *
- * If the username already exists, password/name are updated from env so a
- * redeploy with corrected secrets restores login without a public setup route.
  */
 export function bootstrapAdminFromEnv() {
   // Prefer ADMIN_* (login/password secrets) when both families are set.
@@ -31,7 +35,7 @@ export function bootstrapAdminFromEnv() {
   const name = env('BOOTSTRAP_ADMIN_NAME').trim() || 'Super Admin'
 
   if (!password) {
-    const count = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c
+    const count = Number(db.prepare('SELECT COUNT(*) AS c FROM users').get()?.c || 0)
     if (count === 0) {
       console.warn(
         'ECLAT PLUS: aucun utilisateur. Définissez BOOTSTRAP_ADMIN_PASSWORD (ou ADMIN_PASSWORD) pour créer le Super Admin au démarrage. Aucun setup HTTP public.',
@@ -46,38 +50,34 @@ export function bootstrapAdminFromEnv() {
     return
   }
 
-  const existing = db
-    .prepare('SELECT id FROM users WHERE lower(username) = ?')
-    .get(username) as { id: string } | undefined
   const t = new Date().toISOString()
   const hashed = hashPassword(password)
+  let target = db.prepare('SELECT id FROM users WHERE lower(username) = ?').get(username) as
+    | { id: string }
+    | undefined
 
-  if (existing) {
-    db.prepare('UPDATE users SET password = ?, name = ?, role = ?, active = 1, updated_at = ? WHERE id = ?').run(
-      hashed,
-      name,
-      'superadmin',
-      t,
-      existing.id,
-    )
-    console.log(`ECLAT PLUS: Super Admin synchronisé via env (username=${username}).`)
-    return
+  if (!target) {
+    target = db
+      .prepare(`SELECT id FROM users WHERE role = 'superadmin' ORDER BY created_at ASC LIMIT 1`)
+      .get() as { id: string } | undefined
   }
 
-  const count = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c
-  if (count > 0) {
-    // Other users exist but this bootstrap username does not — do not invent a second takeover admin.
-    console.warn(
-      `ECLAT PLUS: utilisateurs déjà présents; username bootstrap "${username}" absent — pas de création automatique.`,
-    )
-    return
+  if (target) {
+    db.prepare(
+      `UPDATE users SET username = ?, password = ?, name = ?, role = 'superadmin',
+       livreur_id = NULL, active = 1, updated_at = ? WHERE id = ?`,
+    ).run(username, hashed, name, t, target.id)
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id)
+    console.log(`ECLAT PLUS: accès Super Admin réinitialisé via env (username=${username}).`)
+  } else {
+    const id = `usr_${randomBytes(5).toString('hex')}`
+    db.prepare(
+      `INSERT INTO users (id, name, username, password, role, livreur_id, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'superadmin', NULL, 1, ?, ?)`,
+    ).run(id, name, username, hashed, t, t)
+    console.log(`ECLAT PLUS: Super Admin créé via env (username=${username}).`)
   }
 
-  const id = `usr_${randomBytes(5).toString('hex')}`
-  db.prepare(
-    `INSERT INTO users (id, name, username, password, role, livreur_id, active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'superadmin', NULL, 1, ?, ?)`,
-  ).run(id, name, username, hashed, t, t)
-
-  console.log(`ECLAT PLUS: Super Admin créé via env (username=${username}).`)
+  resetRoleAccessDefaults(['superadmin', 'admin'])
+  console.log('ECLAT PLUS: modes d’accès direction / gérance rétablis.')
 }
