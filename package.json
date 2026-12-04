@@ -16,6 +16,14 @@
     "db:studio": "pnpm --filter @eclat-plus/api exec prisma studio --schema=../../prisma/schema.prisma"
   },
   "devDependencies": {
+    "metro": "0.82.5",
+    "metro-cache": "0.82.5",
+    "metro-config": "0.82.5",
+    "metro-core": "0.82.5",
+    "metro-file-map": "0.82.5",
+    "metro-resolver": "0.82.5",
+    "metro-runtime": "0.82.5",
+    "metro-source-map": "0.82.5",
     "turbo": "^2.5.4",
     "typescript": "^5.9.2"
   },

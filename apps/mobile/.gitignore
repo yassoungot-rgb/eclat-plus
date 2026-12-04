@@ -3,7 +3,11 @@
 .expo/
 dist/
 web-build/
+android/
+ios/
+credentials/
 *.jks
+*.keystore
 *.p8
 *.p12
 *.mobileprovision
