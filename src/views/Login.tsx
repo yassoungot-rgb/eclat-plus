@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 
 export function Login() {
@@ -51,6 +51,9 @@ export function Login() {
         <button type="submit" className="btn btn-primary login-submit" disabled={busy}>
           {busy ? 'Connexion…' : 'Se connecter'}
         </button>
+        <p className="muted" style={{ margin: 0 }}>
+          Nouveau ? <Link to="/inscription">Créer un compte</Link>
+        </p>
       </form>
     </div>
   )

@@ -508,6 +508,118 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       })
     }
 
+    // ——— Public signup modes (no Super Admin) ———
+    const SIGNUP_ROLES = ['admin', 'vendeur', 'magasinier', 'livreur'] as const
+    const SIGNUP_MODE_META: Record<
+      (typeof SIGNUP_ROLES)[number],
+      { title: string; summary: string }
+    > = {
+      admin: {
+        title: 'Mode gérance',
+        summary: 'Pilote stock, ventes, livraisons, livreurs, rapports et comptes.',
+      },
+      vendeur: {
+        title: 'Mode caisse',
+        summary: 'Vend, consulte le stock utile, suit les livraisons et voit les rapports.',
+      },
+      magasinier: {
+        title: 'Mode magasin',
+        summary: 'Gère le stock : entrées, sorties, seuils et mouvements.',
+      },
+      livreur: {
+        title: 'Mode livraison',
+        summary: 'Suit ses courses et met à jour le statut jusqu’à « livrée ».',
+      },
+    }
+
+    if (method === 'GET' && pathname === '/api/auth/signup-modes') {
+      return respond(200, {
+        modes: SIGNUP_ROLES.map((role) => ({
+          role,
+          title: SIGNUP_MODE_META[role].title,
+          summary: SIGNUP_MODE_META[role].summary,
+        })),
+      })
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/register') {
+      const body = (await readJsonBody(request)) as Record<string, unknown>
+      const name = String(body?.name || '').trim()
+      const username = String(body?.username || '')
+        .trim()
+        .toLowerCase()
+      const password = String(body?.password || '')
+      const role = String(body?.role || '').trim() as (typeof SIGNUP_ROLES)[number]
+      const limited = await rateLimitLogin(request, `register:${username || '_'}`)
+      if (limited) {
+        const headers = new Headers(limited.headers)
+        securityHeaders(headers, origin)
+        return new Response(limited.body, { status: limited.status, headers })
+      }
+      if (!name || name.length < 2) {
+        return respond(400, { error: 'Indiquez votre nom (2 caractères minimum).' })
+      }
+      if (!username || username.length < 3) {
+        return respond(400, { error: 'Identifiant : 3 caractères minimum.' })
+      }
+      if (!/^[a-z0-9._-]+$/.test(username)) {
+        return respond(400, { error: 'Identifiant : lettres minuscules, chiffres, . _ - uniquement.' })
+      }
+      if (!(SIGNUP_ROLES as readonly string[]).includes(role)) {
+        return respond(400, { error: 'Mode d’accès invalide.' })
+      }
+      const policyError = validatePasswordPolicy(password)
+      if (policyError) return respond(400, { error: policyError })
+
+      const existing = await sqlOne<{ id: string }>('SELECT id FROM users WHERE lower(username) = $1', [
+        username,
+      ])
+      if (existing) return respond(400, { error: 'Cet identifiant existe déjà.' })
+
+      const t = now()
+      const userId = newId('usr')
+      let livreurId: string | null = null
+      try {
+        await withTransaction(async (q) => {
+          if (role === 'livreur') {
+            livreurId = newId('liv')
+            await q(
+              `INSERT INTO livreurs (id, name, birth_date, residence, contact1, contact2, id_number, license_number,
+                activity_start_date, emergency_contact_name, emergency_contact_phone, active, created_at, updated_at)
+               VALUES ($1, $2, '', '', '', '', '', '', '', '', '', 1, $3, $3)`,
+              [livreurId, name, t],
+            )
+          }
+          await q(
+            `INSERT INTO users (id, name, username, password, role, livreur_id, active, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7)`,
+            [userId, name, username, hashPassword(password), role, livreurId, t],
+          )
+        })
+      } catch {
+        return respond(400, { error: 'Impossible de créer le compte. Réessayez.' })
+      }
+
+      const token = randomBytes(32).toString('hex')
+      const expires = new Date(Date.now() + TOKEN_TTL_MS).toISOString()
+      await sql('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)', [
+        token,
+        userId,
+        t,
+        expires,
+      ])
+      return respond(200, {
+        token,
+        user: {
+          id: userId,
+          name,
+          username,
+          role,
+          livreurId: livreurId || undefined,
+        },
+      })
+    }
+
     const authHeader = request.headers.get('authorization')
     const user = await getUserByToken(authHeader)
     if (!user) {

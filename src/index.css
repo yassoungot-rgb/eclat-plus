@@ -126,6 +126,32 @@ table.data tbody tr.row-pending { background: rgba(17,17,17,0.04); }
 .login-card {
   width: min(420px, 100%); padding: 1.5rem; display: grid; gap: 0.75rem; justify-items: center; text-align: center;
 }
+.login-card-wide { width: min(560px, 100%); }
+.login-card a { color: var(--brand-deep); font-weight: 700; text-decoration: underline; }
+.signup-modes {
+  display: grid;
+  gap: 0.55rem;
+  width: 100%;
+  text-align: left;
+}
+.signup-mode {
+  display: grid;
+  gap: 0.15rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0.7rem 0.8rem;
+  background: rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+}
+.signup-mode input { position: absolute; opacity: 0; pointer-events: none; }
+.signup-mode.active {
+  border-color: var(--brand);
+  background: rgba(227, 66, 52, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(227, 66, 52, 0.25);
+}
+.signup-mode-title { font-family: Fraunces, serif; font-weight: 700; }
+.signup-mode-role { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.signup-mode-summary { font-size: 0.85rem; color: var(--muted); line-height: 1.35; }
 .login-card img { border-radius: 50%; }
 .login-card h1 { font-family: Fraunces, serif; margin: 0; }
 .login-card .field { width: 100%; text-align: left; }
