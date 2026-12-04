@@ -207,9 +207,21 @@ export function Users() {
                       {ROLE_ACCESS_MODES[u.role].title}
                     </div>
                   </td>
-                  <td>{u.active ? 'Actif' : 'Inactif'}</td>
+                  <td>{u.active ? 'Actif' : 'En attente'}</td>
                   <td>
                     <div className="row-actions">
+                      {!u.active && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={async () => {
+                            const r = await updateUser(u.id, { active: true })
+                            flash(r.ok ? 'Compte activé.' : 'error' in r ? r.error : 'Erreur')
+                          }}
+                        >
+                          Activer
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"

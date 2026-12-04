@@ -157,6 +157,7 @@ table.data tbody tr.row-pending { background: rgba(17,17,17,0.04); }
 .login-card .field { width: 100%; text-align: left; }
 .login-submit { width: 100%; justify-content: center; }
 .login-error { color: var(--brand-deep); margin: 0; }
+.login-success { color: #1b6b3a; margin: 0; font-weight: 600; }
 .login-demos { width: 100%; text-align: left; }
 .login-demos ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.35rem; }
 .login-demos button { width: 100%; justify-content: space-between; }

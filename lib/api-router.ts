@@ -508,39 +508,9 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       })
     }
 
-    // ——— Public signup modes (no Super Admin) ———
-    const SIGNUP_ROLES = ['admin', 'vendeur', 'magasinier', 'livreur'] as const
-    const SIGNUP_MODE_META: Record<
-      (typeof SIGNUP_ROLES)[number],
-      { title: string; summary: string }
-    > = {
-      admin: {
-        title: 'Mode gérance',
-        summary: 'Pilote stock, ventes, livraisons, livreurs, rapports et comptes.',
-      },
-      vendeur: {
-        title: 'Mode caisse',
-        summary: 'Vend, consulte le stock utile, suit les livraisons et voit les rapports.',
-      },
-      magasinier: {
-        title: 'Mode magasin',
-        summary: 'Gère le stock : entrées, sorties, seuils et mouvements.',
-      },
-      livreur: {
-        title: 'Mode livraison',
-        summary: 'Suit ses courses et met à jour le statut jusqu’à « livrée ».',
-      },
-    }
-
-    if (method === 'GET' && pathname === '/api/auth/signup-modes') {
-      return respond(200, {
-        modes: SIGNUP_ROLES.map((role) => ({
-          role,
-          title: SIGNUP_MODE_META[role].title,
-          summary: SIGNUP_MODE_META[role].summary,
-        })),
-      })
-    }
+    // ——— Staff signup request (no privileged roles; inactive until admin approves) ———
+    // Public self-signup never grants admin/superadmin and never issues a session.
+    const SIGNUP_ROLES = ['vendeur', 'magasinier', 'livreur'] as const
 
     if (method === 'POST' && pathname === '/api/auth/register') {
       const body = (await readJsonBody(request)) as Record<string, unknown>
@@ -565,8 +535,9 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       if (!/^[a-z0-9._-]+$/.test(username)) {
         return respond(400, { error: 'Identifiant : lettres minuscules, chiffres, . _ - uniquement.' })
       }
+      // Reject admin / superadmin / unknown — only operational staff modes.
       if (!(SIGNUP_ROLES as readonly string[]).includes(role)) {
-        return respond(400, { error: 'Mode d’accès invalide.' })
+        return respond(400, { error: 'Mode d’accès invalide. Gérance et direction sont réservés.' })
       }
       const policyError = validatePasswordPolicy(password)
       if (policyError) return respond(400, { error: policyError })
@@ -586,13 +557,14 @@ export async function handleApiRequest(request: Request): Promise<Response> {
             await q(
               `INSERT INTO livreurs (id, name, birth_date, residence, contact1, contact2, id_number, license_number,
                 activity_start_date, emergency_contact_name, emergency_contact_phone, active, created_at, updated_at)
-               VALUES ($1, $2, '', '', '', '', '', '', '', '', '', 1, $3, $3)`,
+               VALUES ($1, $2, '', '', '', '', '', '', '', '', '', 0, $3, $3)`,
               [livreurId, name, t],
             )
           }
+          // active = 0 → pending admin/superadmin approval; no session until then
           await q(
             `INSERT INTO users (id, name, username, password, role, livreur_id, active, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7)`,
+             VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $7)`,
             [userId, name, username, hashPassword(password), role, livreurId, t],
           )
         })
@@ -600,23 +572,10 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         return respond(400, { error: 'Impossible de créer le compte. Réessayez.' })
       }
 
-      const token = randomBytes(32).toString('hex')
-      const expires = new Date(Date.now() + TOKEN_TTL_MS).toISOString()
-      await sql('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)', [
-        token,
-        userId,
-        t,
-        expires,
-      ])
-      return respond(200, {
-        token,
-        user: {
-          id: userId,
-          name,
-          username,
-          role,
-          livreurId: livreurId || undefined,
-        },
+      return respond(201, {
+        pending: true,
+        message:
+          'Demande enregistrée. Un gérant ou Super Admin doit activer votre compte avant la connexion.',
       })
     }
 
@@ -1432,6 +1391,10 @@ export async function handleApiRequest(request: Request): Promise<Response> {
             next.id,
           ],
         )
+        // Keep linked livreur fiche aligned when approving a pending livreur account.
+        if (next.livreur_id && Number(next.active) === 1 && Number(existing.active) === 0) {
+          await sql('UPDATE livreurs SET active = 1, updated_at = $1 WHERE id = $2', [t, next.livreur_id])
+        }
         if (passwordChanged) {
           await sql('DELETE FROM sessions WHERE user_id = $1', [next.id])
         }
