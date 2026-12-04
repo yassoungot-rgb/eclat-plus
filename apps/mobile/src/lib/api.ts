@@ -1,5 +1,8 @@
 import type { AuthUserDto, LoginResponse, PaymentMethod } from '@eclat-plus/shared';
 import Constants from 'expo-constants';
+import { sessionGet, sessionSet } from './session-store';
+
+const API_URL_KEY = 'eclat_plus_api_url';
 
 const fromEnv = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
 const fromExtra =
@@ -8,8 +11,47 @@ const fromExtra =
     '',
   ) || undefined;
 
-export const API_URL =
-  fromEnv || fromExtra || 'http://localhost:3001/api/v1';
+export const DEFAULT_API_URL =
+  fromEnv || fromExtra || 'http://192.168.1.20:3001/api/v1';
+
+let runtimeApiUrl = DEFAULT_API_URL;
+let apiUrlReady: Promise<void> | null = null;
+
+export function getApiUrl() {
+  return runtimeApiUrl;
+}
+
+/** Conservé pour compat affichage ; préférer getApiUrl(). */
+export const API_URL = DEFAULT_API_URL;
+
+export function normalizeApiUrl(input: string): string {
+  return input.trim().replace(/\/$/, '');
+}
+
+export async function initApiUrl(): Promise<string> {
+  if (!apiUrlReady) {
+    apiUrlReady = (async () => {
+      const stored = await sessionGet(API_URL_KEY);
+      if (stored?.trim()) {
+        runtimeApiUrl = normalizeApiUrl(stored);
+      } else {
+        runtimeApiUrl = DEFAULT_API_URL;
+      }
+    })();
+  }
+  await apiUrlReady;
+  return runtimeApiUrl;
+}
+
+export async function setApiUrl(url: string): Promise<string> {
+  const next = normalizeApiUrl(url);
+  if (!/^https?:\/\//i.test(next)) {
+    throw new Error('URL API invalide (ex. http://192.168.1.20:3001/api/v1)');
+  }
+  runtimeApiUrl = next;
+  await sessionSet(API_URL_KEY, next);
+  return next;
+}
 
 async function throwApiError(res: Response): Promise<never> {
   const body = (await res.json().catch(() => null)) as {
@@ -25,15 +67,24 @@ export async function apiFetch<T>(
   path: string,
   options: RequestInit & { token?: string | null } = {},
 ): Promise<T> {
+  await initApiUrl();
   const { token, headers, ...rest } = options;
-  const res = await fetch(`${API_URL}${path}`, {
-    ...rest,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-  });
+  const base = getApiUrl();
+  let res: Response;
+  try {
+    res = await fetch(`${base}${path}`, {
+      ...rest,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
+      },
+    });
+  } catch {
+    throw new Error(
+      `Impossible de joindre l’API (${base}). Vérifiez Wi‑Fi, IP et que l’API tourne.`,
+    );
+  }
   if (!res.ok) await throwApiError(res);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -54,7 +105,8 @@ export async function fetchMe(token: string): Promise<AuthUserDto> {
 }
 
 export async function logoutRequest(token: string): Promise<void> {
-  await fetch(`${API_URL}/auth/logout`, {
+  await initApiUrl();
+  await fetch(`${getApiUrl()}/auth/logout`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
   }).catch(() => undefined);

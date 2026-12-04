@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { LinearGradientFallback } from '@/components/gradient';
@@ -12,7 +12,12 @@ import {
   Screen,
 } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { API_URL } from '@/lib/api';
+import {
+  DEFAULT_API_URL,
+  getApiUrl,
+  initApiUrl,
+  setApiUrl,
+} from '@/lib/api';
 import { isCourierOnly } from '@/lib/permissions';
 import { colors } from '@/lib/theme';
 
@@ -21,8 +26,13 @@ export default function LoginScreen() {
   const router = useRouter();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [apiUrl, setApiUrlField] = useState(DEFAULT_API_URL);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void initApiUrl().then((url) => setApiUrlField(url));
+  }, []);
 
   if (ready && token && user) {
     return (
@@ -34,6 +44,7 @@ export default function LoginScreen() {
     setBusy(true);
     setError(null);
     try {
+      await setApiUrl(apiUrl);
       const u = await login(username, password);
       router.replace(isCourierOnly(u) ? '/courier' : '/boutique');
     } catch (e) {
@@ -53,6 +64,14 @@ export default function LoginScreen() {
         <BrandTitle subtitle="Gestion boutique · Côte d’Ivoire" />
         <View style={styles.panel}>
           <ErrorBox message={error} />
+          <Label>URL API (réseau local)</Label>
+          <Input
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={apiUrl}
+            onChangeText={setApiUrlField}
+            placeholder="http://192.168.1.20:3001/api/v1"
+          />
           <Label>Identifiant</Label>
           <Input
             autoCapitalize="none"
@@ -72,10 +91,10 @@ export default function LoginScreen() {
           <Button
             title={busy ? 'Connexion…' : 'Se connecter'}
             onPress={() => void onSubmit()}
-            disabled={busy || !username || !password}
+            disabled={busy || !username || !password || !apiUrl}
           />
           <Muted>
-            API : {API_URL}
+            Téléphone et PC sur le même Wi‑Fi. API active : {getApiUrl()}
           </Muted>
         </View>
       </KeyboardAvoidingView>
