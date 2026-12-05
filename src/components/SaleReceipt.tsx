@@ -70,9 +70,15 @@ export function SaleReceipt({ sale, onClose }: { sale: Sale; onClose: () => void
         </div>
         <div className="modal-actions no-print">
           <button type="button" className="btn btn-ghost" onClick={onClose}>Fermer</button>
-          <button type="button" className="btn btn-primary" onClick={() => window.print()}>
-            <Printer size={16} /> Imprimer
-          </button>
+          {sale.status === 'annulée' ? (
+            <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+              Reçu non imprimable — vente annulée.
+            </p>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={() => window.print()}>
+              <Printer size={16} /> Imprimer
+            </button>
+          )}
         </div>
       </div>
     </div>

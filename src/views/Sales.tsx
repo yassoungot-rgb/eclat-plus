@@ -24,6 +24,7 @@ export function Sales() {
   const { user } = useAuth()
   const { data, recordSale, cancelSale, activeLivreurs } = useBoutique()
   const isSuperAdmin = user?.role === 'superadmin'
+  const isCashier = user?.role === 'vendeur'
   const [lines, setLines] = useState([{ productId: '', quantity: 1 }])
   const [paymentMethod, setPaymentMethod] = useState<Sale['paymentMethod']>('espèces')
   const [reduction, setReduction] = useState(0)
@@ -281,9 +282,12 @@ export function Sales() {
                   </td>
                   <td>
                     <div className="row-actions">
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReceiptSale(s)}>
-                        <Receipt size={14} /> Reçu
-                      </button>
+                      {/* Caissière: no receipt on cancelled sales (cannot print / reopen as paid). */}
+                      {!(isCashier && s.status === 'annulée') && (
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReceiptSale(s)}>
+                          <Receipt size={14} /> Reçu
+                        </button>
+                      )}
                       {isSuperAdmin && s.status !== 'annulée' && (
                         <button
                           type="button"
