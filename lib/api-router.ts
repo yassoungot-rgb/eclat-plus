@@ -7,6 +7,7 @@ import { runtimeEnv } from './runtime-env'
 import { applyRoleModeModules, canToggleRoleModule } from './role-modes'
 import { scrubPlaintextPasswords, seedIfEmpty } from './seed'
 import { handleFinanceRequest } from './finance-router'
+import { computeLivreurSituationDuJour, todayKey } from './livreur-situation'
 
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12 // 12h
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
@@ -1477,6 +1478,48 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const denied = requireModule(authed, roleAccess, '/livraisons')
       if (denied) return withCors(denied, origin, requestUrl)
       return respond(200, await loadDeliveriesForViewer())
+    }
+
+    if (method === 'GET' && pathname === '/api/deliveries/mine/situation-du-jour') {
+      const denied = requireModule(authed, roleAccess, '/livraisons')
+      if (denied) return withCors(denied, origin, requestUrl)
+      if (authed.role !== 'livreur' && authed.role !== 'admin' && authed.role !== 'superadmin') {
+        return respond(403, { error: 'Réservé à l’espace livreur.' })
+      }
+      const livreurId =
+        authed.role === 'livreur'
+          ? authed.livreurId
+          : String(new URL(requestUrl).searchParams.get('livreurId') || '') || null
+      if (!livreurId) {
+        return respond(400, {
+          error:
+            authed.role === 'livreur'
+              ? 'Aucune fiche livreur liée à ce compte.'
+              : 'Paramètre livreurId requis.',
+        })
+      }
+      const day = String(new URL(requestUrl).searchParams.get('date') || todayKey())
+      const rows = await sql<Record<string, unknown>>(
+        `SELECT d.*, s.total AS sale_total
+         FROM deliveries d
+         LEFT JOIN sales s ON s.id = d.sale_id
+         WHERE d.carrier_id = $1
+         ORDER BY d.created_at DESC`,
+        [livreurId],
+      )
+      const situation = computeLivreurSituationDuJour(
+        rows.map((r) => ({
+          status: String(r.status || ''),
+          total: Number(r.total || 0),
+          deliveryFee: Number(r.delivery_fee || 0),
+          createdAt: String(r.created_at || ''),
+          updatedAt: String(r.updated_at || ''),
+          deliveredAt: r.delivered_at ? String(r.delivered_at) : null,
+          saleTotal: r.sale_total != null ? Number(r.sale_total) : null,
+        })),
+        day,
+      )
+      return respond(200, { situation })
     }
 
     if (method === 'GET' && pathname === '/api/deliveries') {
