@@ -10,8 +10,8 @@ describe('Rapports & exports (Phase 7)', () => {
   let stockToken: string;
   let accountantToken: string;
 
-  const username = process.env.SEED_SUPERADMIN_USERNAME || 'superadmin';
-  const password = process.env.SEED_SUPERADMIN_PASSWORD || 'super123';
+  const username = process.env.SEED_SUPERADMIN_USERNAME || 'Yass2';
+  const password = process.env.SEED_SUPERADMIN_PASSWORD || 'Yass@76660845';
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({

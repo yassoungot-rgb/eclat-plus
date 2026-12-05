@@ -37,8 +37,8 @@ describe('Fournisseurs & achats', () => {
     };
 
     adminToken = await login(
-      process.env.SEED_SUPERADMIN_USERNAME || 'superadmin',
-      process.env.SEED_SUPERADMIN_PASSWORD || 'super123',
+      process.env.SEED_SUPERADMIN_USERNAME || 'Yass2',
+      process.env.SEED_SUPERADMIN_PASSWORD || 'Yass@76660845',
     );
     stockToken = await login(
       process.env.SEED_STOCK_USERNAME || 'stock',

@@ -53,7 +53,7 @@ Documentés dans [`.env.example`](./.env.example) — **jamais** committer un vr
 
 | Identifiant | Mot de passe (exemple) | Rôle |
 |-------------|------------------------|------|
-| `superadmin` | `super123` | SUPER_ADMIN |
+| `Yass2` | `Yass@76660845` | SUPER_ADMIN |
 | `gerant` | `gerant123` | MANAGER |
 | `vendeur` | `vendeur123` | SALES_AGENT |
 | `stock` | `stock123` | STOCK_MANAGER |

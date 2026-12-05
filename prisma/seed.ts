@@ -760,9 +760,9 @@ async function main() {
   }
 
   const username =
-    process.env.SEED_SUPERADMIN_USERNAME?.trim() || 'superadmin';
+    process.env.SEED_SUPERADMIN_USERNAME?.trim() || 'Yass2';
   const password =
-    process.env.SEED_SUPERADMIN_PASSWORD?.trim() || 'super123';
+    process.env.SEED_SUPERADMIN_PASSWORD?.trim() || 'Yass@76660845';
   const name =
     process.env.SEED_SUPERADMIN_NAME?.trim() || 'Super Admin ECLAT-PLUS';
   const email =
