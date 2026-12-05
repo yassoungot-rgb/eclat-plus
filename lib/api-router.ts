@@ -8,6 +8,9 @@ import { scrubPlaintextPasswords, seedIfEmpty } from './seed'
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12 // 12h
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const LOGIN_MAX = 20
+/** Stricter throttle for public self-signup (resource exhaustion). */
+const REGISTER_WINDOW_MS = 60 * 60 * 1000
+const REGISTER_MAX = 5
 
 const CORS_ORIGINS = (
   process.env.CORS_ORIGINS ||
@@ -114,7 +117,12 @@ function clientKey(request: Request) {
   return 'ip:unknown'
 }
 
-async function bumpLoginAttempt(key: string, nowMs: number): Promise<boolean> {
+async function bumpAttempt(
+  key: string,
+  nowMs: number,
+  windowMs: number,
+  max: number,
+): Promise<boolean> {
   const row = await sqlOne<{ key: string; count: number; reset_at: string | number }>(
     'SELECT key, count, reset_at FROM login_attempts WHERE key = $1',
     [key],
@@ -124,13 +132,13 @@ async function bumpLoginAttempt(key: string, nowMs: number): Promise<boolean> {
     await sql(
       `INSERT INTO login_attempts (key, count, reset_at) VALUES ($1, $2, $3)
        ON CONFLICT (key) DO UPDATE SET count = EXCLUDED.count, reset_at = EXCLUDED.reset_at`,
-      [key, 1, nowMs + LOGIN_WINDOW_MS],
+      [key, 1, nowMs + windowMs],
     )
     return true
   }
   const nextCount = Number(row.count) + 1
   await sql('UPDATE login_attempts SET count = $1 WHERE key = $2', [nextCount, key])
-  return nextCount <= LOGIN_MAX
+  return nextCount <= max
 }
 
 /** Throttle by trusted IP and by username so spoofed XFF cannot reset the counter. */
@@ -138,11 +146,25 @@ async function rateLimitLogin(request: Request, username: string): Promise<Respo
   const nowMs = Date.now()
   const keys = [clientKey(request), `user:${username || '_'}`]
   for (const key of keys) {
-    const ok = await bumpLoginAttempt(key, nowMs)
+    const ok = await bumpAttempt(key, nowMs, LOGIN_WINDOW_MS, LOGIN_MAX)
     if (!ok) return json(429, { error: 'Trop de tentatives. Réessayez plus tard.' })
   }
   return null
 }
+
+/** Stricter IP + username throttle for public registration. */
+async function rateLimitRegister(request: Request, username: string): Promise<Response | null> {
+  const nowMs = Date.now()
+  const keys = [`register:${clientKey(request)}`, `register:user:${username || '_'}`]
+  for (const key of keys) {
+    const ok = await bumpAttempt(key, nowMs, REGISTER_WINDOW_MS, REGISTER_MAX)
+    if (!ok) return json(429, { error: 'Trop de demandes. Réessayez plus tard.' })
+  }
+  return null
+}
+
+const REGISTER_PENDING_MESSAGE =
+  'Demande enregistrée. Un gérant ou Super Admin doit activer votre compte avant la connexion.'
 
 async function nextSaleSequence(q: SqlFn = sql) {
   const rows = await q<{ value: string }>('SELECT value FROM meta WHERE key = $1', ['sale_sequence'])
@@ -520,7 +542,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         .toLowerCase()
       const password = String(body?.password || '')
       const role = String(body?.role || '').trim() as (typeof SIGNUP_ROLES)[number]
-      const limited = await rateLimitLogin(request, `register:${username || '_'}`)
+      const limited = await rateLimitRegister(request, username)
       if (limited) {
         const headers = new Headers(limited.headers)
         securityHeaders(headers, origin)
@@ -545,7 +567,10 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const existing = await sqlOne<{ id: string }>('SELECT id FROM users WHERE lower(username) = $1', [
         username,
       ])
-      if (existing) return respond(400, { error: 'Cet identifiant existe déjà.' })
+      // Same response whether username is free or taken — avoid account enumeration.
+      if (existing) {
+        return respond(201, { pending: true, message: REGISTER_PENDING_MESSAGE })
+      }
 
       const t = now()
       const userId = newId('usr')
@@ -569,13 +594,13 @@ export async function handleApiRequest(request: Request): Promise<Response> {
           )
         })
       } catch {
-        return respond(400, { error: 'Impossible de créer le compte. Réessayez.' })
+        // Unique race or DB error — same public message as success (no enumeration).
+        return respond(201, { pending: true, message: REGISTER_PENDING_MESSAGE })
       }
 
       return respond(201, {
         pending: true,
-        message:
-          'Demande enregistrée. Un gérant ou Super Admin doit activer votre compte avant la connexion.',
+        message: REGISTER_PENDING_MESSAGE,
       })
     }
 

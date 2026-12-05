@@ -374,8 +374,7 @@ app.post('/api/auth/login', (req, res) => {
   const userCount = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c
   if (userCount === 0) {
     return res.status(503).json({
-      error:
-        'Aucun compte administrateur provisionné. Configurez BOOTSTRAP_ADMIN_PASSWORD (secret serveur) puis redémarrez / republiez.',
+      error: 'Service temporairement indisponible. Réessayez plus tard.',
     })
   }
   const user = db
