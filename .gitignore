@@ -10,18 +10,21 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.next
+next-env.d.ts
 *.local
 .env
 .env.production
 .env.*.local
 
-# Runtime data
-data/*.sqlite
-data/*.sqlite-*
-data/*.db
-data/*.db-*
-server/data/*.db
-server/data/*.db-*
+# Runtime data — must never live under web-served paths
+data/
+server/.runtime/
+server/data/
+*.sqlite
+*.sqlite-*
+seed-credentials.txt
+
 
 # Android / Capacitor build
 android/.gradle
@@ -44,3 +47,6 @@ android/captures
 *.njsproj
 *.sln
 *.sw?
+
+.android-sdk/
+android/local.properties

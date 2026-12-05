@@ -31,6 +31,7 @@ interface AuthStore {
   updateUser: (id: string, patch: Partial<ManagedUser & { password?: string }>) => Promise<{ ok: true } | { ok: false; error: string }>
   deleteUser: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
   setRoleModuleAccess: (role: UserRole, route: AppRoute, enabled: boolean) => Promise<void>
+  applyRoleAccessMode: (role: UserRole) => Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 const Ctx = createContext<AuthStore | null>(null)
@@ -139,6 +140,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           json: { role, route, enabled },
         })
         setRoleAccess(res.roleAccess)
+      },
+      applyRoleAccessMode: async (role) => {
+        try {
+          const res = await api<{ roleAccess: Record<string, string[]> }>('/api/role-access/apply-mode', {
+            method: 'POST',
+            json: { role },
+          })
+          setRoleAccess(res.roleAccess)
+          return { ok: true as const }
+        } catch (e) {
+          return { ok: false as const, error: e instanceof Error ? e.message : 'Erreur.' }
+        }
       },
     }),
     [user, users, roleAccess, loading, login, logout, refresh],

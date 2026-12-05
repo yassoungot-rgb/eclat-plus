@@ -3,19 +3,97 @@ import express from 'express'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { bootstrapAdminFromEnv } from './bootstrap-admin.js'
 import { db, migrate } from './db.js'
-import { seedIfEmpty } from './seed.js'
+import { hashPassword, validatePasswordPolicy, verifyPassword } from './passwords.js'
+import { applyRoleModeModules, canToggleRoleModule } from './role-modes.js'
+import { scrubPlaintextPasswords, seedIfEmpty } from './seed.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT || 3001)
-const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 14
+const TOKEN_TTL_MS = 1000 * 60 * 60 * 12 // 12h
+const CORS_ORIGINS = (
+  process.env.CORS_ORIGINS ||
+  [
+    'http://127.0.0.1:5173',
+    'http://localhost:5173',
+    // Capacitor / WebView Android & iOS
+    'capacitor://localhost',
+    'https://localhost',
+    'http://localhost',
+    'ionic://localhost',
+  ].join(',')
+)
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
 
 migrate()
 seedIfEmpty()
+scrubPlaintextPasswords()
+bootstrapAdminFromEnv()
 
 const app = express()
-app.use(cors({ origin: true, credentials: true }))
+app.disable('x-powered-by')
+app.use(
+  cors({
+    origin(origin, cb) {
+      // Same-origin / non-browser (no Origin header) OK; otherwise allowlist only.
+      if (!origin) return cb(null, true)
+      if (CORS_ORIGINS.includes(origin)) return cb(null, true)
+      return cb(null, false)
+    },
+    credentials: true,
+  }),
+)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+  // cross-origin: APK Capacitor (https://localhost) peut consommer l’API publique.
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
+  // SPA + same-origin API; fonts are self-hosted (no third-party).
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'",
+  )
+  next()
+})
 app.use(express.json({ limit: '8mb' }))
+
+// Never serve runtime DB / credentials paths as static files.
+app.use(['/data', '/server', '/.runtime'], (_req, res) => {
+  res.status(404).json({ error: 'Not found.' })
+})
+
+const loginAttempts = new Map<string, { count: number; resetAt: number }>()
+const LOGIN_WINDOW_MS = 15 * 60 * 1000
+const LOGIN_MAX = 20
+
+function clientKey(req: express.Request) {
+  return String(req.ip || req.socket.remoteAddress || 'unknown')
+}
+
+function rateLimitLogin(req: express.Request, res: express.Response): boolean {
+  const key = clientKey(req)
+  const nowMs = Date.now()
+  const row = loginAttempts.get(key)
+  if (!row || row.resetAt < nowMs) {
+    loginAttempts.set(key, { count: 1, resetAt: nowMs + LOGIN_WINDOW_MS })
+    return true
+  }
+  row.count += 1
+  if (row.count > LOGIN_MAX) {
+    res.status(429).json({ error: 'Trop de tentatives. Réessayez plus tard.' })
+    return false
+  }
+  return true
+}
 
 function now() {
   return new Date().toISOString()
@@ -91,6 +169,41 @@ function auth(req: express.Request, res: express.Response, next: express.NextFun
   if (!user) return res.status(401).json({ error: 'Non authentifié.' })
   ;(req as express.Request & { user: AuthUser }).user = user
   next()
+}
+
+function reqUser(req: express.Request): AuthUser {
+  return (req as express.Request & { user: AuthUser }).user
+}
+
+function roleHasModule(role: string, modulePath: string): boolean {
+  if (role === 'superadmin') return true
+  const routes = loadRoleAccess()[role] || []
+  return routes.includes(modulePath)
+}
+
+/** Enforce UI module permissions on the API (role_access). */
+function requireModule(...modulePaths: string[]) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const user = reqUser(req)
+    if (modulePaths.some((m) => roleHasModule(user.role, m))) return next()
+    return res.status(403).json({ error: 'Accès refusé.' })
+  }
+}
+
+function requireRoles(...roles: string[]) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const user = reqUser(req)
+    if (user.role === 'superadmin' || roles.includes(user.role)) return next()
+    return res.status(403).json({ error: 'Accès refusé.' })
+  }
+}
+
+function denyRoles(...roles: string[]) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const user = reqUser(req)
+    if (roles.includes(user.role)) return res.status(403).json({ error: 'Accès refusé.' })
+    return next()
+  }
 }
 
 function mapProduct(r: Record<string, unknown>) {
@@ -184,6 +297,32 @@ function mapLivreur(r: Record<string, unknown>) {
   }
 }
 
+/** Minimal livreur fields for picking a carrier (no ID docs / photos / emergency PII). */
+function mapLivreurSummary(r: Record<string, unknown>) {
+  return {
+    id: r.id,
+    name: r.name,
+    birthDate: '',
+    residence: '',
+    contact1: '',
+    contact2: '',
+    idNumber: '',
+    licenseNumber: '',
+    activityStartDate: '',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    active: Boolean(r.active),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }
+}
+
+function mapProductForRole(r: Record<string, unknown>, includeCost: boolean) {
+  const p = mapProduct(r)
+  if (includeCost) return p
+  return { ...p, cost: 0 }
+}
+
 function mapMovement(r: Record<string, unknown>) {
   return {
     id: r.id,
@@ -227,17 +366,26 @@ app.get('/api/health', (_req, res) => {
 })
 
 app.post('/api/auth/login', (req, res) => {
+  if (!rateLimitLogin(req, res)) return
   const username = String(req.body?.username || '')
     .trim()
     .toLowerCase()
   const password = String(req.body?.password || '')
+  const userCount = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c
+  if (userCount === 0) {
+    return res.status(503).json({
+      error:
+        'Aucun compte administrateur provisionné. Configurez BOOTSTRAP_ADMIN_PASSWORD (secret serveur) puis redémarrez / republiez.',
+    })
+  }
   const user = db
     .prepare('SELECT * FROM users WHERE lower(username) = ? AND active = 1')
     .get(username) as Record<string, unknown> | undefined
-  if (!user || user.password !== password) {
+  const stored = user ? String(user.password || '') : ''
+  if (!user || !verifyPassword(password, stored)) {
     return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect.' })
   }
-  const token = randomBytes(24).toString('hex')
+  const token = randomBytes(32).toString('hex')
   const t = now()
   const expires = new Date(Date.now() + TOKEN_TTL_MS).toISOString()
   db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(
@@ -269,31 +417,62 @@ app.get('/api/auth/me', auth, (req, res) => {
   res.json({ user, roleAccess: loadRoleAccess() })
 })
 
-app.get('/api/bootstrap', auth, (_req, res) => {
-  const products = (db.prepare('SELECT * FROM products ORDER BY name').all() as Record<string, unknown>[]).map(
-    mapProduct,
-  )
-  const sales = (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(
-    mapSale,
-  )
-  const deliveries = (
-    db.prepare('SELECT * FROM deliveries ORDER BY created_at DESC').all() as Record<string, unknown>[]
-  ).map(mapDelivery)
-  const movements = (
-    db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[]
-  ).map(mapMovement)
-  const livreurs = (db.prepare('SELECT * FROM livreurs ORDER BY name').all() as Record<string, unknown>[]).map(
-    mapLivreur,
-  )
-  const users = (db.prepare('SELECT * FROM users ORDER BY name').all() as Record<string, unknown>[]).map(mapUser)
+/** Metadata only — no business datasets (those use requireModule GET routes below). */
+app.get('/api/bootstrap', auth, (req, res) => {
+  const user = reqUser(req)
   res.json({
-    data: { products, sales, deliveries, movements, livreurs, version: 8 },
-    users,
+    data: { products: [], sales: [], deliveries: [], movements: [], livreurs: [], version: 8 },
+    users: [],
     roleAccess: loadRoleAccess(),
+    modules: {
+      stock: roleHasModule(user.role, '/stock'),
+      ventes: roleHasModule(user.role, '/ventes'),
+      livraisons: roleHasModule(user.role, '/livraisons'),
+      livreurs: roleHasModule(user.role, '/livreurs'),
+      rapports: roleHasModule(user.role, '/rapports'),
+      utilisateurs: roleHasModule(user.role, '/utilisateurs') || user.role === 'admin',
+    },
   })
 })
 
-app.post('/api/products', auth, (req, res) => {
+app.get('/api/products', auth, requireModule('/stock', '/ventes', '/rapports'), (req, res) => {
+  const user = reqUser(req)
+  const includeCost = roleHasModule(user.role, '/stock') || roleHasModule(user.role, '/rapports')
+  const products = (db.prepare('SELECT * FROM products ORDER BY name').all() as Record<string, unknown>[]).map(
+    (r) => mapProductForRole(r, includeCost),
+  )
+  res.json({ products })
+})
+
+app.get('/api/sales', auth, requireModule('/ventes', '/rapports'), (_req, res) => {
+  const sales = (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(
+    mapSale,
+  )
+  res.json({ sales })
+})
+
+app.get('/api/movements', auth, requireModule('/stock', '/rapports'), (_req, res) => {
+  const movements = (
+    db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[]
+  ).map(mapMovement)
+  res.json({ movements })
+})
+
+app.get('/api/deliveries', auth, requireModule('/livraisons'), (req, res) => {
+  const user = reqUser(req)
+  let rows: Record<string, unknown>[]
+  if (user.role === 'livreur') {
+    if (!user.livreurId) return res.json({ deliveries: [] })
+    rows = db
+      .prepare('SELECT * FROM deliveries WHERE carrier_id = ? ORDER BY created_at DESC')
+      .all(user.livreurId) as Record<string, unknown>[]
+  } else {
+    rows = db.prepare('SELECT * FROM deliveries ORDER BY created_at DESC').all() as Record<string, unknown>[]
+  }
+  res.json({ deliveries: rows.map(mapDelivery) })
+})
+
+app.post('/api/products', auth, requireModule('/stock'), (req, res) => {
   const t = now()
   const p = req.body || {}
   const row = {
@@ -323,7 +502,7 @@ app.post('/api/products', auth, (req, res) => {
   res.json({ product: mapProduct(row) })
 })
 
-app.patch('/api/products/:id', auth, (req, res) => {
+app.patch('/api/products/:id', auth, requireModule('/stock'), (req, res) => {
   const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined
@@ -350,12 +529,12 @@ app.patch('/api/products/:id', auth, (req, res) => {
   res.json({ product: mapProduct(next) })
 })
 
-app.delete('/api/products/:id', auth, (req, res) => {
+app.delete('/api/products/:id', auth, requireModule('/stock'), (req, res) => {
   db.prepare('DELETE FROM products WHERE id = ?').run(req.params.id)
   res.json({ ok: true })
 })
 
-app.post('/api/products/:id/adjust', auth, (req, res) => {
+app.post('/api/products/:id/adjust', auth, requireModule('/stock'), (req, res) => {
   const product = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined
@@ -374,8 +553,8 @@ app.post('/api/products/:id/adjust', auth, (req, res) => {
   res.json({ ok: true })
 })
 
-app.post('/api/sales', auth, (req, res) => {
-  const user = (req as express.Request & { user: AuthUser }).user
+app.post('/api/sales', auth, requireModule('/ventes'), (req, res) => {
+  const user = reqUser(req)
   const body = req.body || {}
   const itemsInput = Array.isArray(body.items) ? body.items : []
   if (!itemsInput.length) return res.status(400).json({ error: 'Ajoutez au moins un article.' })
@@ -452,8 +631,8 @@ app.post('/api/sales', auth, (req, res) => {
       withDelivery ? 1 : 0,
       body.customerName?.trim() || null,
       body.note?.trim() || null,
-      body.sellerId || user.id,
-      body.sellerName?.trim() || user.name,
+      user.id,
+      user.name,
       t,
       withDelivery ? null : t,
       withDelivery ? null : user.id,
@@ -504,11 +683,8 @@ app.post('/api/sales', auth, (req, res) => {
   res.json({ sale })
 })
 
-app.post('/api/sales/:id/cancel', auth, (req, res) => {
-  const user = (req as express.Request & { user: AuthUser }).user
-  if (user.role !== 'superadmin') {
-    return res.status(403).json({ error: 'Seul le Super Admin peut annuler une vente.' })
-  }
+app.post('/api/sales/:id/cancel', auth, requireRoles('superadmin'), (req, res) => {
+  const user = reqUser(req)
   const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined
@@ -551,8 +727,8 @@ app.post('/api/sales/:id/cancel', auth, (req, res) => {
   res.json({ sale: mapSale(db.prepare('SELECT * FROM sales WHERE id = ?').get(sale.id) as Record<string, unknown>) })
 })
 
-app.patch('/api/deliveries/:id/status', auth, (req, res) => {
-  const user = (req as express.Request & { user: AuthUser }).user
+app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req, res) => {
+  const user = reqUser(req)
   const delivery = db.prepare('SELECT * FROM deliveries WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined
@@ -597,8 +773,8 @@ app.patch('/api/deliveries/:id/status', auth, (req, res) => {
   })
 })
 
-app.get('/api/deliveries/mine', auth, (req, res) => {
-  const user = (req as express.Request & { user: AuthUser }).user
+app.get('/api/deliveries/mine', auth, requireModule('/livraisons'), (req, res) => {
+  const user = reqUser(req)
   let rows: Record<string, unknown>[]
   if (user.role === 'livreur') {
     if (!user.livreurId) return res.json({ deliveries: [] })
@@ -611,7 +787,12 @@ app.get('/api/deliveries/mine', auth, (req, res) => {
   res.json({ deliveries: rows.map(mapDelivery) })
 })
 
-app.post('/api/deliveries', auth, (req, res) => {
+app.post(
+  '/api/deliveries',
+  auth,
+  requireModule('/livraisons'),
+  denyRoles('livreur'),
+  (req, res) => {
   const body = req.body || {}
   const itemsInput = Array.isArray(body.items) ? body.items : []
   const saleItems: {
@@ -689,12 +870,14 @@ app.post('/api/deliveries', auth, (req, res) => {
   })
 })
 
-app.get('/api/livreurs', auth, (_req, res) => {
+app.get('/api/livreurs', auth, requireModule('/livreurs', '/ventes', '/livraisons'), (req, res) => {
+  const user = reqUser(req)
   const rows = db.prepare('SELECT * FROM livreurs ORDER BY name').all() as Record<string, unknown>[]
-  res.json({ livreurs: rows.map(mapLivreur) })
+  const full = roleHasModule(user.role, '/livreurs')
+  res.json({ livreurs: rows.map(full ? mapLivreur : mapLivreurSummary) })
 })
 
-app.post('/api/livreurs', auth, (req, res) => {
+app.post('/api/livreurs', auth, requireModule('/livreurs'), (req, res) => {
   const p = req.body || {}
   const t = now()
   const row = {
@@ -729,7 +912,7 @@ app.post('/api/livreurs', auth, (req, res) => {
   res.json({ livreur: mapLivreur(row) })
 })
 
-app.patch('/api/livreurs/:id', auth, (req, res) => {
+app.patch('/api/livreurs/:id', auth, requireModule('/livreurs'), (req, res) => {
   const existing = db.prepare('SELECT * FROM livreurs WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined
@@ -775,25 +958,18 @@ app.patch('/api/livreurs/:id', auth, (req, res) => {
   res.json({ livreur: mapLivreur(next) })
 })
 
-app.delete('/api/livreurs/:id', auth, (req, res) => {
+app.delete('/api/livreurs/:id', auth, requireModule('/livreurs'), (req, res) => {
   db.prepare('DELETE FROM livreurs WHERE id = ?').run(req.params.id)
   res.json({ ok: true })
 })
 
-app.get('/api/users', auth, (req, res) => {
-  const user = (req as express.Request & { user: AuthUser }).user
-  if (user.role !== 'superadmin' && user.role !== 'admin') {
-    return res.status(403).json({ error: 'Accès refusé.' })
-  }
+app.get('/api/users', auth, requireRoles('admin'), (_req, res) => {
   const users = (db.prepare('SELECT * FROM users ORDER BY name').all() as Record<string, unknown>[]).map(mapUser)
   res.json({ users, roleAccess: loadRoleAccess() })
 })
 
-app.post('/api/users', auth, (req, res) => {
-  const actor = (req as express.Request & { user: AuthUser }).user
-  if (actor.role !== 'superadmin' && actor.role !== 'admin') {
-    return res.status(403).json({ error: 'Accès refusé.' })
-  }
+app.post('/api/users', auth, requireRoles('admin'), (req, res) => {
+  const actor = reqUser(req)
   const p = req.body || {}
   if (p.role === 'superadmin' && actor.role !== 'superadmin') {
     return res.status(403).json({ error: 'Seul un Super Admin peut créer un Super Admin.' })
@@ -801,6 +977,10 @@ app.post('/api/users', auth, (req, res) => {
   if (p.role === 'livreur' && !p.livreurId) {
     return res.status(400).json({ error: 'Sélectionnez la fiche livreur liée.' })
   }
+  const plain = String(p.password || '')
+  if (!plain) return res.status(400).json({ error: 'Mot de passe requis.' })
+  const policyError = validatePasswordPolicy(plain)
+  if (policyError) return res.status(400).json({ error: policyError })
   const t = now()
   const row = {
     id: newId('usr'),
@@ -808,7 +988,7 @@ app.post('/api/users', auth, (req, res) => {
     username: String(p.username || '')
       .trim()
       .toLowerCase(),
-    password: String(p.password || ''),
+    password: hashPassword(plain),
     role: String(p.role || 'vendeur'),
     livreur_id: p.role === 'livreur' ? p.livreurId : null,
     active: p.active === false ? 0 : 1,
@@ -826,19 +1006,23 @@ app.post('/api/users', auth, (req, res) => {
   res.json({ user: mapUser(row) })
 })
 
-app.patch('/api/users/:id', auth, (req, res) => {
-  const actor = (req as express.Request & { user: AuthUser }).user
-  if (actor.role !== 'superadmin' && actor.role !== 'admin') {
-    return res.status(403).json({ error: 'Accès refusé.' })
-  }
+app.patch('/api/users/:id', auth, requireRoles('admin'), (req, res) => {
+  const actor = reqUser(req)
   const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined
   if (!existing) return res.status(404).json({ error: 'Utilisateur introuvable.' })
+  if (existing.role === 'superadmin' && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Seul un Super Admin peut modifier un Super Admin.' })
+  }
   const p = req.body || {}
   const nextRole = p.role ?? existing.role
   if (nextRole === 'superadmin' && actor.role !== 'superadmin') {
     return res.status(403).json({ error: 'Seul un Super Admin peut attribuer ce rôle.' })
+  }
+  if (p.password) {
+    const policyError = validatePasswordPolicy(String(p.password))
+    if (policyError) return res.status(400).json({ error: policyError })
   }
   const t = now()
   const next = {
@@ -848,7 +1032,7 @@ app.patch('/api/users/:id', auth, (req, res) => {
       p.username !== undefined
         ? String(p.username).trim().toLowerCase()
         : existing.username,
-    password: p.password ? String(p.password) : existing.password,
+    password: p.password ? hashPassword(String(p.password)) : existing.password,
     role: nextRole,
     livreur_id: nextRole === 'livreur' ? p.livreurId || existing.livreur_id : null,
     active: p.active !== undefined ? (p.active ? 1 : 0) : existing.active,
@@ -861,35 +1045,57 @@ app.patch('/api/users/:id', auth, (req, res) => {
   res.json({ user: mapUser(next) })
 })
 
-app.delete('/api/users/:id', auth, (req, res) => {
-  const actor = (req as express.Request & { user: AuthUser }).user
-  if (actor.role !== 'superadmin' && actor.role !== 'admin') {
-    return res.status(403).json({ error: 'Accès refusé.' })
-  }
+app.delete('/api/users/:id', auth, requireRoles('admin'), (req, res) => {
+  const actor = reqUser(req)
   if (actor.id === req.params.id) {
     return res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte.' })
   }
+  const target = db.prepare('SELECT id, role FROM users WHERE id = ?').get(req.params.id) as
+    | { id: string; role: string }
+    | undefined
+  if (!target) return res.status(404).json({ error: 'Utilisateur introuvable.' })
+  if (target.role === 'superadmin' && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Seul un Super Admin peut supprimer un Super Admin.' })
+  }
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(req.params.id)
   db.prepare('DELETE FROM users WHERE id = ?').run(req.params.id)
   res.json({ ok: true })
 })
 
-app.put('/api/role-access', auth, (req, res) => {
-  const actor = (req as express.Request & { user: AuthUser }).user
-  if (actor.role !== 'superadmin' && actor.role !== 'admin') {
-    return res.status(403).json({ error: 'Accès refusé.' })
-  }
+app.put('/api/role-access', auth, requireRoles('admin'), (req, res) => {
   const { role, route, enabled } = req.body || {}
-  if (role === 'superadmin') return res.status(400).json({ error: 'Super Admin non modifiable.' })
-  if (enabled) {
-    db.prepare('INSERT OR IGNORE INTO role_access (role, route) VALUES (?, ?)').run(role, route)
+  const roleKey = String(role || '')
+  const routeKey = String(route || '')
+  const on = Boolean(enabled)
+  const err = canToggleRoleModule(roleKey, routeKey, on)
+  if (err) return res.status(400).json({ error: err })
+  if (on) {
+    db.prepare('INSERT OR IGNORE INTO role_access (role, route) VALUES (?, ?)').run(roleKey, routeKey)
   } else {
-    db.prepare('DELETE FROM role_access WHERE role = ? AND route = ?').run(role, route)
+    db.prepare('DELETE FROM role_access WHERE role = ? AND route = ?').run(roleKey, routeKey)
   }
   res.json({ roleAccess: loadRoleAccess() })
 })
 
+/** Reset a role to its recommended access mode modules. */
+app.post('/api/role-access/apply-mode', auth, requireRoles('admin'), (req, res) => {
+  const roleKey = String(req.body?.role || '')
+  const modules = applyRoleModeModules(roleKey)
+  if (!modules.length || roleKey === 'superadmin') {
+    return res.status(400).json({ error: 'Mode d’accès invalide.' })
+  }
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM role_access WHERE role = ?').run(roleKey)
+    const insert = db.prepare('INSERT INTO role_access (role, route) VALUES (?, ?)')
+    for (const route of modules) insert.run(roleKey, route)
+  })
+  tx()
+  res.json({ roleAccess: loadRoleAccess() })
+})
+
 const dist = path.resolve(__dirname, '../../dist')
-app.use(express.static(dist))
+// Only the Vite build output is public — never project root / data / server runtime.
+app.use(express.static(dist, { index: false, dotfiles: 'deny' }))
 app.get(/^(?!\/api).*/, (_req, res) => {
   res.sendFile(path.join(dist, 'index.html'), (err) => {
     if (err) res.status(404).json({ error: 'Frontend non buildé. Lancez npm run build.' })

@@ -88,8 +88,19 @@ export function BoutiqueProvider({ children }: { children: ReactNode }) {
     }
     setLoading(true)
     try {
-      const res = await api<{ data: AppData }>('/api/bootstrap')
-      setData(res.data)
+      const settled = await Promise.allSettled([
+        api<{ products: Product[] }>('/api/products'),
+        api<{ sales: Sale[] }>('/api/sales'),
+        api<{ deliveries: Delivery[] }>('/api/deliveries'),
+        api<{ movements: AppData['movements'] }>('/api/movements'),
+        api<{ livreurs: Livreur[] }>('/api/livreurs'),
+      ])
+      const products = settled[0].status === 'fulfilled' ? settled[0].value.products : []
+      const sales = settled[1].status === 'fulfilled' ? settled[1].value.sales : []
+      const deliveries = settled[2].status === 'fulfilled' ? settled[2].value.deliveries : []
+      const movements = settled[3].status === 'fulfilled' ? settled[3].value.movements : []
+      const livreurs = settled[4].status === 'fulfilled' ? settled[4].value.livreurs : []
+      setData({ products, sales, deliveries, movements, livreurs, version: 8 })
     } finally {
       setLoading(false)
     }

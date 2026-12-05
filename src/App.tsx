@@ -2,14 +2,15 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './lib/auth'
 import { BoutiqueProvider } from './lib/store'
 import { Layout } from './components/Layout'
-import { Login } from './pages/Login'
-import { Dashboard } from './pages/Dashboard'
-import { Stock } from './pages/Stock'
-import { Sales } from './pages/Sales'
-import { Deliveries } from './pages/Deliveries'
-import { Livreurs } from './pages/Livreurs'
-import { Reports } from './pages/Reports'
-import { Users } from './pages/Users'
+import { Login } from './views/Login'
+import { Register } from './views/Register'
+import { Dashboard } from './views/Dashboard'
+import { Stock } from './views/Stock'
+import { Sales } from './views/Sales'
+import { Deliveries } from './views/Deliveries'
+import { Livreurs } from './views/Livreurs'
+import { Reports } from './views/Reports'
+import { Users } from './views/Users'
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading, canAccess } = useAuth()
@@ -28,6 +29,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/connexion" element={<Login />} />
+      <Route path="/inscription" element={<Register />} />
       <Route
         path="/"
         element={
