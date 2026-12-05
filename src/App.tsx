@@ -12,6 +12,11 @@ import { Deliveries } from './views/Deliveries'
 import { Livreurs } from './views/Livreurs'
 import { Reports } from './views/Reports'
 import { Users } from './views/Users'
+import { Finance } from './views/Finance'
+import { Suppliers } from './views/Suppliers'
+import { Purchases } from './views/Purchases'
+import { Expenses } from './views/Expenses'
+import { Treasury } from './views/Treasury'
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading, canAccess } = useAuth()
@@ -46,6 +51,11 @@ export default function App() {
         <Route path="livraisons" element={<Guard path="/livraisons" element={<Deliveries />} />} />
         <Route path="livreurs" element={<Guard path="/livreurs" element={<Livreurs />} />} />
         <Route path="rapports" element={<Guard path="/rapports" element={<Reports />} />} />
+        <Route path="finances" element={<Guard path="/finances" element={<Finance />} />} />
+        <Route path="fournisseurs" element={<Guard path="/fournisseurs" element={<Suppliers />} />} />
+        <Route path="achats" element={<Guard path="/achats" element={<Purchases />} />} />
+        <Route path="depenses" element={<Guard path="/depenses" element={<Expenses />} />} />
+        <Route path="tresorerie" element={<Guard path="/tresorerie" element={<Treasury />} />} />
         <Route path="utilisateurs" element={<Guard path="/utilisateurs" element={<Users />} />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

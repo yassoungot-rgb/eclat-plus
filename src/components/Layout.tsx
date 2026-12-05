@@ -10,6 +10,11 @@ import {
   Truck,
   Users,
   BarChart3,
+  Wallet,
+  Building2,
+  ShoppingBasket,
+  Receipt,
+  Landmark,
   X,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -22,6 +27,11 @@ const NAV: { to: AppRoute; label: string; icon: typeof Package; short: string }[
   { to: '/ventes', label: MODULE_LABELS['/ventes'], short: 'Ventes', icon: ShoppingBag },
   { to: '/livraisons', label: MODULE_LABELS['/livraisons'], short: 'Courses', icon: Truck },
   { to: '/livreurs', label: MODULE_LABELS['/livreurs'], short: 'Livreurs', icon: Bike },
+  { to: '/finances', label: MODULE_LABELS['/finances'], short: 'Finance', icon: Wallet },
+  { to: '/fournisseurs', label: MODULE_LABELS['/fournisseurs'], short: 'Fourn.', icon: Building2 },
+  { to: '/achats', label: MODULE_LABELS['/achats'], short: 'Achats', icon: ShoppingBasket },
+  { to: '/depenses', label: MODULE_LABELS['/depenses'], short: 'Dépenses', icon: Receipt },
+  { to: '/tresorerie', label: MODULE_LABELS['/tresorerie'], short: 'Caisse', icon: Landmark },
   { to: '/rapports', label: MODULE_LABELS['/rapports'], short: 'Stats', icon: BarChart3 },
   { to: '/utilisateurs', label: MODULE_LABELS['/utilisateurs'], short: 'Comptes', icon: Users },
 ]

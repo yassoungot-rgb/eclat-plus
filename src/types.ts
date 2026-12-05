@@ -82,6 +82,12 @@ export interface Delivery {
   createdAt: string
   updatedAt: string
   deliveredAt?: string
+  courierCost?: number
+  extraFees?: number
+  courierSettlementStatus?: 'non_réglé' | 'partiel' | 'réglé'
+  courierSettledAt?: string
+  courierSettledById?: string
+  courierSettledByName?: string
 }
 
 export interface Livreur {
