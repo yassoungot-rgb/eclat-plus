@@ -21,7 +21,9 @@ const nextConfig: NextConfig = {
             // No 'unsafe-eval'. 'unsafe-inline' kept for Next.js inline bootstrapping only.
             value: [
               "default-src 'self'",
+              // 'unsafe-inline' still required for Next.js bootstrapping; block inline handlers.
               "script-src 'self' 'unsafe-inline'",
+              "script-src-attr 'none'",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",

@@ -134,7 +134,9 @@ export function Deliveries() {
                       </td>
                       <td>
                         <div>{d.customerName}</div>
-                        <div className="muted" style={{ fontSize: '0.8rem' }}>{d.customerPhone}</div>
+                        <div className="muted" style={{ fontSize: '0.8rem' }}>
+                          {d.customerPhone || d.city || '—'}
+                        </div>
                       </td>
                       <td className="strong">{formatMoney(d.total)}</td>
                       <td>
