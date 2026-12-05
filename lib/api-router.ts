@@ -991,8 +991,15 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     if (method === 'GET' && pathname === '/api/sales') {
       const denied = requireModule(authed, roleAccess, '/ventes', '/rapports')
       if (denied) return withCors(denied, origin, requestUrl)
-      const sales = (await sql<Record<string, unknown>>('SELECT * FROM sales ORDER BY created_at DESC')).map(mapSale)
-      return respond(200, { sales })
+      // Shop-wide ledger: gérants only. Other staff (e.g. vendeur) see their own sales.
+      const canSeeAllSales = authed.role === 'admin' || authed.role === 'superadmin'
+      const saleRows = canSeeAllSales
+        ? await sql<Record<string, unknown>>('SELECT * FROM sales ORDER BY created_at DESC')
+        : await sql<Record<string, unknown>>(
+            'SELECT * FROM sales WHERE seller_id = $1 ORDER BY created_at DESC',
+            [authed.id],
+          )
+      return respond(200, { sales: saleRows.map(mapSale) })
     }
 
     if (method === 'POST' && pathname === '/api/sales') {
@@ -1195,10 +1202,19 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     if (method === 'GET' && pathname === '/api/movements') {
       const denied = requireModule(authed, roleAccess, '/stock', '/rapports')
       if (denied) return withCors(denied, origin, requestUrl)
-      const movements = (await sql<Record<string, unknown>>('SELECT * FROM movements ORDER BY created_at DESC')).map(
-        mapMovement,
-      )
-      return respond(200, { movements })
+      // Full stock ledger: management + magasinier. Others: movements tied to their own sales.
+      const canSeeAllMovements =
+        authed.role === 'admin' || authed.role === 'superadmin' || authed.role === 'magasinier'
+      const movementRows = canSeeAllMovements
+        ? await sql<Record<string, unknown>>('SELECT * FROM movements ORDER BY created_at DESC')
+        : await sql<Record<string, unknown>>(
+            `SELECT m.* FROM movements m
+             INNER JOIN sales s ON s.id = m.related_sale_id
+             WHERE s.seller_id = $1
+             ORDER BY m.created_at DESC`,
+            [authed.id],
+          )
+      return respond(200, { movements: movementRows.map(mapMovement) })
     }
 
     // ——— Deliveries ———
@@ -1718,6 +1734,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
          WHERE status = 'pending' AND created_at < $2`,
         [now(), cutoff],
       )
+      // Gérants never see Super Admin reset requests — those are Super-Admin-only.
       const rows = await sql<{
         id: string
         user_id: string
@@ -1727,11 +1744,17 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         name: string
         role: string
       }>(
-        `SELECT r.id, r.user_id, r.username, r.status, r.created_at, u.name, u.role
-         FROM password_resets r
-         JOIN users u ON u.id = r.user_id
-         WHERE r.status = 'pending'
-         ORDER BY r.created_at ASC`,
+        authed.role === 'superadmin'
+          ? `SELECT r.id, r.user_id, r.username, r.status, r.created_at, u.name, u.role
+             FROM password_resets r
+             JOIN users u ON u.id = r.user_id
+             WHERE r.status = 'pending'
+             ORDER BY r.created_at ASC`
+          : `SELECT r.id, r.user_id, r.username, r.status, r.created_at, u.name, u.role
+             FROM password_resets r
+             JOIN users u ON u.id = r.user_id
+             WHERE r.status = 'pending' AND u.role <> 'superadmin'
+             ORDER BY r.created_at ASC`,
       )
       return respond(200, {
         resets: rows.map((r) => ({
@@ -1774,8 +1797,19 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         if (!target || Number(target.active) !== 1) {
           return respond(404, { error: 'Utilisateur introuvable ou inactif.' })
         }
-        if (target.role === 'superadmin' && authed.role !== 'superadmin') {
-          return respond(403, { error: 'Seul un Super Admin peut valider la réinitialisation d’un Super Admin.' })
+        // Hard gate: approving a Super Admin reset requires requireRoles(..., 'superadmin').
+        // A gérant (admin) fails this check and cannot take over the direction account.
+        if (target.role === 'superadmin') {
+          const superOnly = requireRoles(authed, 'superadmin')
+          if (superOnly) {
+            return withCors(
+              json(403, {
+                error: 'Seul un Super Admin peut valider la réinitialisation d’un Super Admin.',
+              }),
+              origin,
+              requestUrl,
+            )
+          }
         }
         const t = now()
         await withTransaction(async (q) => {
@@ -1812,8 +1846,17 @@ export async function handleApiRequest(request: Request): Promise<Response> {
           return respond(404, { error: 'Demande introuvable ou déjà traitée.' })
         }
         const target = await sqlOne<{ role: string }>('SELECT role FROM users WHERE id = $1', [row.user_id])
-        if (target?.role === 'superadmin' && authed.role !== 'superadmin') {
-          return respond(403, { error: 'Seul un Super Admin peut refuser la réinitialisation d’un Super Admin.' })
+        if (target?.role === 'superadmin') {
+          const superOnly = requireRoles(authed, 'superadmin')
+          if (superOnly) {
+            return withCors(
+              json(403, {
+                error: 'Seul un Super Admin peut refuser la réinitialisation d’un Super Admin.',
+              }),
+              origin,
+              requestUrl,
+            )
+          }
         }
         await sql(
           `UPDATE password_resets SET status = 'rejected', resolved_at = $1, resolved_by = $2 WHERE id = $3`,

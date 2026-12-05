@@ -76,7 +76,8 @@ app.use((_req, res, next) => {
   )
   next()
 })
-app.use(express.json({ limit: '8mb' }))
+// Keep in line with Next API JSON body cap (photos are clipped separately).
+app.use(express.json({ limit: '256kb' }))
 
 // Never serve runtime DB / credentials paths as static files.
 app.use(['/data', '/server', '/.runtime'], (_req, res) => {
@@ -507,18 +508,36 @@ app.get('/api/products', auth, requireModule('/stock', '/ventes', '/rapports'), 
   res.json({ products })
 })
 
-app.get('/api/sales', auth, requireModule('/ventes', '/rapports'), (_req, res) => {
-  const sales = (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(
-    mapSale,
+app.get('/api/sales', auth, requireModule('/ventes', '/rapports'), (req, res) => {
+  const user = reqUser(req)
+  const canSeeAll = user.role === 'admin' || user.role === 'superadmin'
+  const rows = (
+    canSeeAll
+      ? (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[])
+      : (db
+          .prepare('SELECT * FROM sales WHERE seller_id = ? ORDER BY created_at DESC')
+          .all(user.id) as Record<string, unknown>[])
   )
-  res.json({ sales })
+  res.json({ sales: rows.map(mapSale) })
 })
 
-app.get('/api/movements', auth, requireModule('/stock', '/rapports'), (_req, res) => {
-  const movements = (
-    db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[]
-  ).map(mapMovement)
-  res.json({ movements })
+app.get('/api/movements', auth, requireModule('/stock', '/rapports'), (req, res) => {
+  const user = reqUser(req)
+  const canSeeAll =
+    user.role === 'admin' || user.role === 'superadmin' || user.role === 'magasinier'
+  const rows = (
+    canSeeAll
+      ? (db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[])
+      : (db
+          .prepare(
+            `SELECT m.* FROM movements m
+             INNER JOIN sales s ON s.id = m.related_sale_id
+             WHERE s.seller_id = ?
+             ORDER BY m.created_at DESC`,
+          )
+          .all(user.id) as Record<string, unknown>[])
+  )
+  res.json({ movements: rows.map(mapMovement) })
 })
 
 function loadDeliveriesForViewer(user: { id: string; role: string; livreurId?: string | null }) {
