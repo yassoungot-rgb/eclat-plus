@@ -86,3 +86,36 @@ export const DELIVERIES_REPORT_ROLES: RoleCode[] = [
   'MANAGER',
   'ACCOUNTANT',
 ];
+
+/** Lecture finances / dashboard / bilans */
+export const FINANCE_READ_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'ACCOUNTANT',
+];
+
+/** Écriture dépenses, encaissements, ouverture caisse */
+export const FINANCE_WRITE_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'ACCOUNTANT',
+];
+
+/** Clôture journalière verrouillante */
+export const FINANCE_CLOSE_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'ACCOUNTANT',
+];
+
+/** Dashboard principal (métriques + Recharts) */
+export const DASHBOARD_READ_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'ACCOUNTANT',
+  'SALES_AGENT',
+];

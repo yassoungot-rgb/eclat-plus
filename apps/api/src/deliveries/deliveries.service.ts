@@ -19,6 +19,10 @@ import {
 } from '@eclat-plus/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  assertDayNotClosed,
+  toBusinessDate,
+} from '../finance/day-lock';
+import {
   AssignDeliveriesDto,
   CollectPaymentDto,
   RemittanceConfirmDto,
@@ -727,8 +731,8 @@ export class DeliveriesService {
       }
 
       const total = payments.reduce((s, p) => s + p.amount, 0);
-      const businessDate = new Date();
-      businessDate.setHours(0, 0, 0, 0);
+      const businessDate = toBusinessDate();
+      await assertDayNotClosed(tx, register.id, businessDate);
 
       const cashTx = await tx.cashTransaction.create({
         data: {
