@@ -28,6 +28,11 @@ function pgPoolConfigs(connectionString) {
     if (requireUrl !== url) {
       configs.push({ connectionString: requireUrl, connectionTimeoutMillis: 15_000 })
     }
+    configs.push({
+      connectionString: requireUrl,
+      connectionTimeoutMillis: 15_000,
+      ssl: { rejectUnauthorized: false },
+    })
   }
   return configs
 }

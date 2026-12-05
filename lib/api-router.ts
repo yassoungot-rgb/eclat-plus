@@ -555,9 +555,10 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     await initDbOnce()
   } catch (error) {
     console.error('API DB init failed', lastDbInitCode || 'DB_CONNECT', lastDbInitReason, error)
-    // Do not leak infra diagnostics (env presence, internal codes) to anonymous clients.
+    // Public body stays minimal (no env flags). Optional stable code only.
     return respond(503, {
       error: 'Base de données indisponible. Réessayez dans un instant ou contactez un administrateur.',
+      code: lastDbInitCode || 'DB_CONNECT',
     })
   }
 
