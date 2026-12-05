@@ -324,13 +324,16 @@ export function Sales() {
       {cancelTarget && (
         <SuperAdminPasswordModal
           title={`Annuler ${cancelTarget.id}`}
-          message="Cette vente sera verrouillée (ligne rouge). Confirmez avec votre mot de passe Super Admin."
+          message="Cette vente sera verrouillée (ligne rouge) et les quantités seront remises en stock. Confirmez avec votre mot de passe Super Admin."
           confirmLabel="Annuler la vente"
           onCancel={() => setCancelTarget(null)}
           onConfirm={async (password) => {
             const r = await cancelSale(cancelTarget.id, password)
             if (!r.ok) throw new Error(r.error)
-            flash(`Vente ${cancelTarget.id} annulée et verrouillée.`)
+            const units = cancelTarget.items.reduce((sum, i) => sum + i.quantity, 0)
+            flash(
+              `Vente ${cancelTarget.id} annulée — ${units} article(s) remis en stock.`,
+            )
             setCancelTarget(null)
           }}
         />
