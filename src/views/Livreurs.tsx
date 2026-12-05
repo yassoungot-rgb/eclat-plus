@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
+import { api } from '../lib/api'
 import { useBoutique } from '../lib/store'
 import {
   CI_PHONE_HINT,
@@ -46,23 +47,32 @@ export function Livreurs() {
     window.setTimeout(() => setToast(null), 2500)
   }
 
-  function openEdit(l: Livreur) {
+  async function openEdit(l: Livreur) {
     setEditId(l.id)
-    setForm({
-      name: l.name,
-      birthDate: l.birthDate,
-      residence: l.residence,
-      contact1: l.contact1,
-      contact2: l.contact2,
-      idNumber: l.idNumber,
-      licenseNumber: l.licenseNumber,
-      activityStartDate: l.activityStartDate,
-      emergencyContactName: l.emergencyContactName,
-      emergencyContactPhone: l.emergencyContactPhone,
-      note: l.note || '',
-      active: l.active,
-    })
     setShow(true)
+    // List is redacted — load full fiche only for this edit (admin API).
+    try {
+      const res = await api<{ livreur: Livreur }>(`/api/livreurs/${l.id}`)
+      const full = res.livreur
+      setForm({
+        name: full.name,
+        birthDate: full.birthDate,
+        residence: full.residence,
+        contact1: full.contact1,
+        contact2: full.contact2,
+        idNumber: full.idNumber,
+        licenseNumber: full.licenseNumber,
+        activityStartDate: full.activityStartDate,
+        emergencyContactName: full.emergencyContactName,
+        emergencyContactPhone: full.emergencyContactPhone,
+        note: full.note || '',
+        active: full.active,
+      })
+    } catch (e) {
+      setShow(false)
+      setEditId(null)
+      flash(e instanceof Error ? e.message : 'Impossible de charger la fiche livreur.')
+    }
   }
 
   async function onSubmit(e: FormEvent) {

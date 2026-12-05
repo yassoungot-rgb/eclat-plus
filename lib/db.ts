@@ -3,11 +3,22 @@ import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? ''
+/** Local-only escape hatch — never enable on public hosts. */
+const allowPglite =
+  process.env.ALLOW_PGLITE === '1' || process.env.ALLOW_PGLITE === 'true'
 let pool: pg.Pool | undefined
 let local: Promise<PGlite> | undefined
 let ready: Promise<void> | undefined
 
 export type SqlFn = <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>
+
+function requireDatabaseUrlOrPglite(): void {
+  if (databaseUrl !== '') return
+  if (allowPglite) return
+  throw new Error(
+    'DATABASE_URL is required. Set ALLOW_PGLITE=1 only for local development without Postgres.',
+  )
+}
 
 async function startLocal(): Promise<PGlite> {
   const db = new PGlite()
@@ -23,6 +34,7 @@ async function startLocal(): Promise<PGlite> {
 export async function ensureDb(): Promise<void> {
   if (!ready) {
     ready = (async () => {
+      requireDatabaseUrlOrPglite()
       if (databaseUrl !== '') {
         pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 })
         return
@@ -42,6 +54,7 @@ export async function sql<T = Record<string, unknown>>(
   params: unknown[] = [],
 ): Promise<T[]> {
   await ensureDb()
+  requireDatabaseUrlOrPglite()
   if (databaseUrl !== '') {
     pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 })
     return (await pool.query(text, params)).rows as T[]
@@ -63,6 +76,7 @@ export async function sqlOne<T = Record<string, unknown>>(
 
 export async function withTransaction<T>(fn: (q: SqlFn) => Promise<T>): Promise<T> {
   await ensureDb()
+  requireDatabaseUrlOrPglite()
   if (databaseUrl !== '') {
     pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 })
     const client = await pool.connect()

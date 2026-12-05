@@ -81,7 +81,7 @@ export function Register() {
         <img src="/logo-eclat-plus.jpg" alt="GEST-ECLAT+" width={88} height={88} />
         <h1>Demande d’accès</h1>
         <p className="muted">
-          Choisissez un mode opérationnel. Un gérant validera votre compte.
+          Les inscriptions publiques sont fermées par défaut. Un gérant crée les comptes.
         </p>
         {error && (
           <p className="login-error" role="alert">

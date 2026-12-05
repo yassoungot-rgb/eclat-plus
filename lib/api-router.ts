@@ -315,14 +315,14 @@ function mapLivreur(r: Record<string, unknown>) {
   }
 }
 
-/** Minimal livreur fields for picking a carrier (no ID docs / photos / emergency PII). */
+/** List/picker fields only — no national ID, license docs, photos, or emergency PII. */
 function mapLivreurSummary(r: Record<string, unknown>) {
   return {
     id: r.id,
     name: r.name,
     birthDate: '',
     residence: '',
-    contact1: '',
+    contact1: r.contact1 || '',
     contact2: '',
     idNumber: '',
     licenseNumber: '',
@@ -535,6 +535,14 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     const SIGNUP_ROLES = ['vendeur', 'magasinier', 'livreur'] as const
 
     if (method === 'POST' && pathname === '/api/auth/register') {
+      // Closed by default on public hosts — enable explicitly with ALLOW_PUBLIC_SIGNUP=1.
+      const signupOpen =
+        process.env.ALLOW_PUBLIC_SIGNUP === '1' || process.env.ALLOW_PUBLIC_SIGNUP === 'true'
+      if (!signupOpen) {
+        return respond(403, {
+          error: 'Les demandes d’accès publiques sont fermées. Contactez un gérant.',
+        })
+      }
       const body = (await readJsonBody(request)) as Record<string, unknown>
       const name = String(body?.name || '').trim()
       const username = String(body?.username || '')
@@ -1157,10 +1165,10 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     if (method === 'GET' && pathname === '/api/livreurs') {
       const denied = requireModule(authed, roleAccess, '/livreurs', '/ventes', '/livraisons')
       if (denied) return withCors(denied, origin)
+      // List never returns ID docs / national ID / emergency PII / photos.
       const rows = await sql<Record<string, unknown>>('SELECT * FROM livreurs ORDER BY name')
-      const full = roleHasModule(authed.role, '/livreurs', roleAccess)
       return respond(200, {
-        livreurs: rows.map((r) => (full ? mapLivreur(r) : mapLivreurSummary(r))),
+        livreurs: rows.map((r) => mapLivreurSummary(r)),
       })
     }
 
@@ -1222,6 +1230,16 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
     {
       const params = matchPath(pathname, '/api/livreurs/:id')
+      if (params && method === 'GET') {
+        // Full PII only for admin / superadmin (not every /livreurs module holder).
+        const denied = requireRoles(authed, 'admin')
+        if (denied) return withCors(denied, origin)
+        const row = await sqlOne<Record<string, unknown>>('SELECT * FROM livreurs WHERE id = $1', [
+          params.id,
+        ])
+        if (!row) return respond(404, { error: 'Livreur introuvable.' })
+        return respond(200, { livreur: mapLivreur(row) })
+      }
       if (params && method === 'PATCH') {
         const denied = requireModule(authed, roleAccess, '/livreurs')
         if (denied) return withCors(denied, origin)
