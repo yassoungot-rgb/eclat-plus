@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { bootstrapAdminFromEnv } from './bootstrap'
 import { DbInitError, ensureDb, sql, sqlOne, withTransaction, type SqlFn } from './db'
 import { migrateFromEnv } from './migrate'
+import { databaseEnvPresence } from './runtime-env'
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './passwords'
 import { applyRoleModeModules, canToggleRoleModule } from './role-modes'
 import { scrubPlaintextPasswords, seedIfEmpty } from './seed'
@@ -546,6 +547,8 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       error: 'Base de données indisponible. Réessayez dans un instant ou contactez un administrateur.',
       code: lastDbInitCode || 'DB_CONNECT',
       reason: lastDbInitReason || 'unknown',
+      // Presence flags only (true/false) — never connection strings or secrets.
+      env: databaseEnvPresence(),
     })
   }
 

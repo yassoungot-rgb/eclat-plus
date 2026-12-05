@@ -1,10 +1,11 @@
 import pg from 'pg'
 import { EMBEDDED_MIGRATIONS } from './migrations-data'
 import { pgPoolConfigs } from './pg-config'
+import { resolveDatabaseUrl, resolveUnpooledDatabaseUrl } from './runtime-env'
 
 function connectionCandidates(): string[] {
-  const pooled = (process.env['DATABASE_URL'] ?? '').trim()
-  const unpooled = (process.env['DATABASE_URL_UNPOOLED'] ?? '').trim()
+  const pooled = resolveDatabaseUrl()
+  const unpooled = resolveUnpooledDatabaseUrl()
   const out: string[] = []
   if (unpooled) out.push(unpooled)
   if (pooled && pooled !== unpooled) out.push(pooled)

@@ -2,11 +2,12 @@ import { randomBytes } from 'node:crypto'
 import { sql, sqlOne } from './db'
 import { hashPassword, validatePasswordPolicy } from './passwords'
 import { ROLE_MODE_MODULES } from './role-modes'
+import { runtimeEnv } from './runtime-env'
 
 function env(...keys: string[]) {
   for (const k of keys) {
-    const v = process.env[k]
-    if (v != null && String(v).trim() !== '') return String(v)
+    const v = runtimeEnv(k)
+    if (v !== '') return v
   }
   return ''
 }
