@@ -2,16 +2,17 @@ import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
 import { EMBEDDED_MIGRATIONS } from './migrations-data'
 import { pgPoolConfigs } from './pg-config'
+import { resolveDatabaseUrl, runtimeEnv } from './runtime-env'
 
 /** Local-only escape hatch — never enable on public hosts. */
 function allowPglite(): boolean {
-  const v = process.env['ALLOW_PGLITE']
+  const v = runtimeEnv('ALLOW_PGLITE')
   return v === '1' || v === 'true'
 }
 
-/** Read at call time so Next.js does not bake an empty build-time value. */
+/** Read at call time via node:process (avoids Next.js empty inlining). */
 export function getDatabaseUrl(): string {
-  return (process.env['DATABASE_URL'] ?? '').trim()
+  return resolveDatabaseUrl()
 }
 
 export class DbInitError extends Error {
