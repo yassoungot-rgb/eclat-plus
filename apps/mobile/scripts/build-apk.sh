@@ -15,9 +15,8 @@ export NODE_ENV="${NODE_ENV:-production}"
 export CI=1
 
 if [[ -z "${EXPO_PUBLIC_API_URL:-}" ]]; then
-  echo "EXPO_PUBLIC_API_URL non défini — défaut LAN émulateur Android (10.0.2.2)."
-  echo "Sur téléphone physique : export EXPO_PUBLIC_API_URL=http://<IP-LAN>:3001/api/v1"
-  export EXPO_PUBLIC_API_URL="http://10.0.2.2:3001/api/v1"
+  echo "EXPO_PUBLIC_API_URL non défini — défaut live GEST."
+  export EXPO_PUBLIC_API_URL="https://eclat-plus.apps.grok.bot/api"
 fi
 
 echo "API URL build : $EXPO_PUBLIC_API_URL"

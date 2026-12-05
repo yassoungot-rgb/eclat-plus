@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { formatFcfa } from '@eclat-plus/shared';
+import { LivreurStatusPicker } from '@/components/livreur-status-picker';
 import {
   BrandTitle,
   Button,
@@ -11,31 +12,32 @@ import {
   ScreenScroll,
   SectionTitle,
 } from '@/components/ui';
-import { apiFetch, type CourierCollections, type CourierMission } from '@/lib/api';
+import { apiFetch, type Delivery } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { STATUS_LABELS } from '@/lib/labels';
+import {
+  COURIER_DONE_STATUSES,
+  STATUS_LABELS,
+  isLivreurLockedStatus,
+  type LivreurStatusValue,
+} from '@/lib/labels';
 import { colors } from '@/lib/theme';
 
 export default function CourierMissionsScreen() {
   const { token, user, logout } = useAuth();
   const router = useRouter();
-  const [missions, setMissions] = useState<CourierMission[]>([]);
-  const [collections, setCollections] = useState<CourierCollections | null>(
-    null,
-  );
+  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const [m, c] = await Promise.all([
-        apiFetch<CourierMission[]>('/courier/missions', { token }),
-        apiFetch<CourierCollections>('/courier/collections', { token }),
-      ]);
-      setMissions(m);
-      setCollections(c);
+      const res = await apiFetch<{ deliveries: Delivery[] }>(
+        '/deliveries/mine',
+        { token },
+      );
+      setDeliveries(res.deliveries || []);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
@@ -54,120 +56,96 @@ export default function CourierMissionsScreen() {
     setRefreshing(false);
   }
 
-  async function requestRemittance() {
+  async function applyStatus(d: Delivery, status: LivreurStatusValue) {
     if (!token) return;
-    setBusy(true);
+    setBusyId(d.id);
     setError(null);
     try {
-      await apiFetch('/courier/remittance/request', {
-        method: 'POST',
+      await apiFetch<{ delivery: Delivery }>(`/deliveries/${d.id}/status`, {
+        method: 'PATCH',
         token,
-        body: JSON.stringify({}),
+        body: JSON.stringify({ status }),
       });
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
     } finally {
-      setBusy(false);
+      setBusyId(null);
     }
   }
 
-  const active = missions.filter((m) =>
-    ['ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERY_FAILED'].includes(
-      m.delivery.status,
-    ),
-  );
-  const done = missions.filter((m) =>
-    ['DELIVERED', 'RETURNED_TO_STORE', 'CANCELLED'].includes(
-      m.delivery.status,
-    ),
+  const pending = deliveries.filter((d) => !isLivreurLockedStatus(d.status));
+  const done = deliveries.filter((d) =>
+    (COURIER_DONE_STATUSES as readonly string[]).includes(d.status),
   );
 
   return (
     <ScreenScroll refreshing={refreshing} onRefresh={() => void onRefresh()}>
       <BrandTitle subtitle={`Bonjour ${user?.name ?? ''}`} />
+      <Muted>
+        Choisissez un statut, confirmez, puis validez. « Livré et payé » et
+        « Annulé » verrouillent la course.
+      </Muted>
       <ErrorBox message={error} />
 
-      {collections ? (
-        <Card>
-          <Text style={styles.amount}>
-            Détenu : {formatFcfa(collections.heldAmount)}
-          </Text>
-          <Muted>
-            Demande en cours : {formatFcfa(collections.requestedAmount)} · Déjà
-            reversé : {formatFcfa(collections.remittedAmount)}
-          </Muted>
-          {collections.heldAmount > 0 ? (
-            <Button
-              title={busy ? 'Demande…' : 'Demander reversement'}
-              onPress={() => void requestRemittance()}
-              disabled={busy}
-              variant="secondary"
-            />
-          ) : null}
+      <SectionTitle>À valider ({pending.length})</SectionTitle>
+      {pending.length === 0 ? <Muted>Aucune course ouverte.</Muted> : null}
+      {pending.map((d) => (
+        <Card key={d.id}>
+          <Pressable
+            onPress={() => router.push(`/courier/mission/${d.id}`)}
+            style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
+          >
+            <Text style={styles.badge}>
+              {STATUS_LABELS[d.status] ?? d.status} · {d.trackingCode}
+            </Text>
+            <Text style={styles.name}>{d.customerName}</Text>
+            <Muted>
+              {d.address}
+              {d.city ? `, ${d.city}` : ''}
+            </Muted>
+            <Text style={styles.total}>{formatFcfa(d.total)}</Text>
+          </Pressable>
+          <LivreurStatusPicker
+            currentStatus={d.status}
+            trackingCode={d.trackingCode}
+            saleId={d.saleId}
+            busy={busyId === d.id}
+            onConfirm={(status) => applyStatus(d, status)}
+          />
         </Card>
-      ) : null}
-
-      <SectionTitle>En cours ({active.length})</SectionTitle>
-      {active.length === 0 ? <Muted>Aucune mission active.</Muted> : null}
-      {active.map((m) => (
-        <MissionCard
-          key={m.id}
-          mission={m}
-          onPress={() => router.push(`/courier/mission/${m.deliveryId}`)}
-        />
       ))}
 
-      <SectionTitle>Terminées ({done.length})</SectionTitle>
-      {done.map((m) => (
-        <MissionCard
-          key={m.id}
-          mission={m}
-          onPress={() => router.push(`/courier/mission/${m.deliveryId}`)}
-        />
+      <SectionTitle>Terminées / verrouillées ({done.length})</SectionTitle>
+      {done.map((d) => (
+        <Pressable
+          key={d.id}
+          onPress={() => router.push(`/courier/mission/${d.id}`)}
+          style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
+        >
+          <Card>
+            <Text style={styles.badge}>
+              {STATUS_LABELS[d.status] ?? d.status} · {d.trackingCode}
+            </Text>
+            <Text style={styles.name}>{d.customerName}</Text>
+            <Muted>Verrouillé</Muted>
+            <Text style={styles.total}>{formatFcfa(d.total)}</Text>
+          </Card>
+        </Pressable>
       ))}
 
       <View style={{ marginTop: 16 }}>
-        <Button title="Se déconnecter" onPress={() => void logout()} variant="ghost" />
+        <Button
+          title="Se déconnecter"
+          onPress={() => void logout()}
+          variant="ghost"
+        />
       </View>
     </ScreenScroll>
   );
 }
 
-function MissionCard({
-  mission,
-  onPress,
-}: {
-  mission: CourierMission;
-  onPress: () => void;
-}) {
-  const d = mission.delivery;
-  return (
-    <Pressable onPress={onPress} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
-      <Card>
-        <Text style={styles.badge}>
-          {STATUS_LABELS[d.status] ?? d.status} · {d.trackingCode}
-        </Text>
-        <Text style={styles.name}>{d.recipientName}</Text>
-        <Muted>
-          {d.address}
-          {d.city ? `, ${d.city}` : ''}
-        </Muted>
-        <Text style={styles.total}>
-          {d.order ? formatFcfa(d.order.total) : '—'}
-        </Text>
-      </Card>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  amount: {
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 16,
-    color: colors.ink,
-    marginBottom: 4,
-  },
   badge: {
     fontFamily: 'Manrope_600SemiBold',
     fontSize: 12,

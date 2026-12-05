@@ -6,97 +6,145 @@ import {
   Card,
   ErrorBox,
   Muted,
+  RowBetween,
   ScreenScroll,
   SectionTitle,
 } from '@/components/ui';
-import { apiFetch, type ReportMeta, type ReportPayload } from '@/lib/api';
+import {
+  apiFetch,
+  buildStockAlerts,
+  isCountedSale,
+  type Delivery,
+  type FinanceDashboard,
+  type Product,
+  type Sale,
+} from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { canReadReports } from '@/lib/permissions';
 import { colors } from '@/lib/theme';
 
+type PeriodId = 'day' | 'week' | 'month';
+
+const PERIODS: Array<{ id: PeriodId; label: string }> = [
+  { id: 'day', label: 'Jour' },
+  { id: 'week', label: '7 jours' },
+  { id: 'month', label: '30 jours' },
+];
+
+function rangeFor(period: PeriodId): { from: string; to: string } {
+  const to = new Date();
+  const from = new Date(to);
+  if (period === 'week') from.setUTCDate(from.getUTCDate() - 6);
+  if (period === 'month') from.setUTCDate(from.getUTCDate() - 29);
+  return {
+    from: from.toISOString().slice(0, 10),
+    to: to.toISOString().slice(0, 10),
+  };
+}
+
 export default function ReportsScreen() {
-  const { token, user } = useAuth();
-  const [meta, setMeta] = useState<ReportMeta | null>(null);
-  const [type, setType] = useState('bilan');
-  const [period, setPeriod] = useState('day');
-  const [report, setReport] = useState<ReportPayload | null>(null);
+  const { token, canAccess } = useAuth();
+  const [period, setPeriod] = useState<PeriodId>('day');
+  const [dash, setDash] = useState<FinanceDashboard | null>(null);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const allowed = canReadReports(user);
+  const allowed = canAccess('/rapports');
 
-  const loadMeta = useCallback(async () => {
-    if (!token || !allowed) return;
-    try {
-      const m = await apiFetch<ReportMeta>('/reports/meta', { token });
-      setMeta(m);
-      if (m.kinds[0]) setType(m.kinds[0].id);
-      if (m.periods[0]) setPeriod(m.periods[0].id);
+  const loadReport = useCallback(
+    async (nextPeriod: PeriodId = period) => {
+      if (!token || !allowed) return;
+      setBusy(true);
       setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur');
-    }
-  }, [token, allowed]);
+      try {
+        const { from, to } = rangeFor(nextPeriod);
+        const tasks: Promise<void>[] = [];
+        if (canAccess('/finances')) {
+          tasks.push(
+            apiFetch<{ dashboard: FinanceDashboard }>(
+              `/finance/dashboard?from=${from}&to=${to}`,
+              { token },
+            ).then((res) => setDash(res.dashboard)),
+          );
+        } else {
+          setDash(null);
+        }
+        if (canAccess('/ventes') || canAccess('/rapports')) {
+          tasks.push(
+            apiFetch<{ sales: Sale[] }>('/sales', { token }).then((r) =>
+              setSales(r.sales || []),
+            ),
+          );
+        }
+        if (canAccess('/stock')) {
+          tasks.push(
+            apiFetch<{ products: Product[] }>('/products', { token }).then((r) =>
+              setProducts(r.products || []),
+            ),
+          );
+        }
+        if (canAccess('/livraisons')) {
+          tasks.push(
+            apiFetch<{ deliveries: Delivery[] }>('/deliveries', { token }).then(
+              (r) => setDeliveries(r.deliveries || []),
+            ),
+          );
+        }
+        await Promise.all(tasks);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Erreur');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [token, allowed, period, canAccess],
+  );
 
   useFocusEffect(
     useCallback(() => {
-      void loadMeta();
-    }, [loadMeta]),
+      void loadReport(period);
+    }, [loadReport, period]),
   );
 
-  async function loadReport(nextType = type, nextPeriod = period) {
-    if (!token) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const q = new URLSearchParams({ type: nextType, period: nextPeriod });
-      const r = await apiFetch<ReportPayload>(`/reports?${q}`, { token });
-      setReport(r);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur');
-    } finally {
-      setBusy(false);
-    }
-  }
+  if (!allowed) return <Redirect href="/boutique" />;
 
-  const summary = extractSummary(report);
-
-  if (!allowed) {
-    return <Redirect href="/boutique" />;
-  }
+  const { from, to } = rangeFor(period);
+  const periodSales = sales.filter((s) => {
+    const d = s.createdAt.slice(0, 10);
+    return d >= from && d <= to && isCountedSale(s);
+  });
+  const alerts = buildStockAlerts(products);
+  const openDeliveries = deliveries.filter(
+    (d) => !['livrée', 'non_livrée', 'annulée'].includes(d.status),
+  );
 
   return (
     <ScreenScroll>
-      <SectionTitle>Rapports (lecture)</SectionTitle>
-      <Muted>Exports PDF/Excel disponibles sur le web.</Muted>
+      <SectionTitle>Rapports</SectionTitle>
+      <Muted>Exports PDF/Excel sur le web uniquement.</Muted>
       <ErrorBox message={error} />
-
-      <Text style={styles.label}>Type</Text>
-      <View style={styles.chips}>
-        {(meta?.kinds ?? []).map((k) => (
-          <Chip
-            key={k.id}
-            label={k.label}
-            active={type === k.id}
-            onPress={() => {
-              setType(k.id);
-              void loadReport(k.id, period);
-            }}
-          />
-        ))}
-      </View>
 
       <Text style={styles.label}>Période</Text>
       <View style={styles.chips}>
-        {(meta?.periods ?? []).map((p) => (
-          <Chip
+        {PERIODS.map((p) => (
+          <Pressable
             key={p.id}
-            label={p.label}
-            active={period === p.id}
             onPress={() => {
               setPeriod(p.id);
-              void loadReport(type, p.id);
+              void loadReport(p.id);
             }}
-          />
+            style={[styles.chip, period === p.id && styles.chipActive]}
+          >
+            <Text
+              style={[
+                styles.chipText,
+                period === p.id && styles.chipTextActive,
+              ]}
+            >
+              {p.label}
+            </Text>
+          </Pressable>
         ))}
       </View>
 
@@ -107,84 +155,46 @@ export default function ReportsScreen() {
           { opacity: busy || pressed ? 0.7 : 1 },
         ]}
       >
-        <Text style={styles.loadText}>
-          {busy ? 'Chargement…' : 'Afficher le rapport'}
-        </Text>
+        <Text style={styles.loadText}>{busy ? 'Chargement…' : 'Actualiser'}</Text>
       </Pressable>
 
-      {report ? (
+      <Card>
+        <Text style={styles.title}>Activité boutique</Text>
+        <Muted>
+          {from} → {to}
+        </Muted>
+        <RowBetween left="Ventes payées" right={String(periodSales.length)} />
+        <RowBetween
+          left="CA ventes"
+          right={formatFcfa(periodSales.reduce((s, x) => s + x.total, 0))}
+        />
+        <RowBetween
+          left="Alertes stock"
+          right={String(alerts.counts.lowStock + alerts.counts.outOfStock)}
+        />
+        <RowBetween left="Livraisons ouvertes" right={String(openDeliveries.length)} />
+      </Card>
+
+      {dash ? (
         <Card>
-          <Text style={styles.title}>{report.label}</Text>
-          <Muted>
-            {report.period.from} → {report.period.to}
-          </Muted>
-          {summary.map((row) => (
-            <View key={row.label} style={styles.row}>
-              <Text style={styles.rowLabel}>{row.label}</Text>
-              <Text style={styles.rowValue}>{row.value}</Text>
-            </View>
-          ))}
-          {summary.length === 0 ? (
-            <Muted>Rapport chargé — détail dense consultable sur le web.</Muted>
-          ) : null}
+          <Text style={styles.title}>Bilan finance</Text>
+          <RowBetween left="CA" right={formatFcfa(dash.revenue)} />
+          <RowBetween left="Dépenses" right={formatFcfa(dash.expenses)} />
+          <RowBetween left="Achats" right={formatFcfa(dash.purchases)} />
+          <RowBetween left="Marge brute" right={formatFcfa(dash.grossMargin)} />
+          <RowBetween
+            left="Résultat estimé"
+            right={formatFcfa(dash.estimatedResult)}
+          />
+          <RowBetween left="Trésorerie" right={formatFcfa(dash.treasuryBalance)} />
         </Card>
-      ) : null}
+      ) : (
+        <Muted>
+          Module finance non accessible pour ce rôle — stats boutique ci-dessus.
+        </Muted>
+      )}
     </ScreenScroll>
   );
-}
-
-function Chip({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.chip, active && styles.chipActive]}
-    >
-      <Text style={[styles.chipText, active && styles.chipTextActive]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function extractSummary(
-  report: ReportPayload | null,
-): Array<{ label: string; value: string }> {
-  if (!report?.data) return [];
-  const d = report.data;
-  const rows: Array<{ label: string; value: string }> = [];
-  const pick = (label: string, key: string) => {
-    const v = d[key];
-    if (typeof v === 'number') rows.push({ label, value: formatFcfa(v) });
-  };
-  pick('CA', 'ca');
-  pick('Encaissements', 'encaissements');
-  pick('Dépenses', 'depenses');
-  pick('Reversements', 'remittances');
-  pick('Résultat', 'resultat');
-  if (typeof d.total === 'number') {
-    rows.push({ label: 'Total', value: formatFcfa(d.total) });
-  }
-  if (typeof d.count === 'number') {
-    rows.push({ label: 'Lignes', value: String(d.count) });
-  }
-  // nested totals often used
-  const totals = d.totals as Record<string, unknown> | undefined;
-  if (totals) {
-    for (const [k, v] of Object.entries(totals)) {
-      if (typeof v === 'number') {
-        rows.push({ label: k, value: formatFcfa(v) });
-      }
-    }
-  }
-  return rows.slice(0, 12);
 }
 
 const styles = StyleSheet.create({
@@ -194,12 +204,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_600SemiBold',
     color: colors.ink,
   },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 8,
-  },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   chip: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -217,9 +222,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.ink,
   },
-  chipTextActive: {
-    color: colors.white,
-  },
+  chipTextActive: { color: colors.white },
   loadBtn: {
     marginVertical: 12,
     backgroundColor: colors.gold,
@@ -227,29 +230,11 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: 'center',
   },
-  loadText: {
-    fontFamily: 'Manrope_700Bold',
-    color: colors.white,
-  },
+  loadText: { fontFamily: 'Manrope_700Bold', color: colors.white },
   title: {
     fontFamily: 'Manrope_700Bold',
     fontSize: 16,
     color: colors.ink,
     marginBottom: 4,
-  },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 8,
-    gap: 8,
-  },
-  rowLabel: {
-    flex: 1,
-    fontFamily: 'Manrope_500Medium',
-    color: colors.muted,
-  },
-  rowValue: {
-    fontFamily: 'Manrope_700Bold',
-    color: colors.ink,
   },
 });

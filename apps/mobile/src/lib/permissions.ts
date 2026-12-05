@@ -1,79 +1,36 @@
-import type { AuthUserDto } from '@eclat-plus/shared';
+import type { GestUser } from './api';
+import {
+  canAccessWith,
+  defaultRouteFor,
+  roleLabel,
+  type AppRoute,
+} from './roles';
 
-export function hasAnyRole(user: AuthUserDto | null, roles: string[]): boolean {
+export { roleLabel, canAccessWith, defaultRouteFor };
+export type { AppRoute };
+
+export function isCourier(user: GestUser | null): boolean {
+  return user?.role === 'livreur';
+}
+
+export function isCourierOnly(user: GestUser | null): boolean {
+  return isCourier(user);
+}
+
+export function canAccess(
+  user: GestUser | null,
+  roleAccess: Record<string, string[]>,
+  path: AppRoute | string,
+): boolean {
   if (!user) return false;
-  return roles.some((r) =>
-    user.roles.includes(r as AuthUserDto['roles'][number]),
-  );
+  return canAccessWith(roleAccess, user.role, path);
 }
 
-export function isCourier(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, ['DELIVERY']);
-}
-
-/** Livreur sans accès boutique (redirigé vers espace missions). */
-export function isCourierOnly(user: AuthUserDto | null): boolean {
-  if (!user) return false;
-  return (
-    user.roles.includes('DELIVERY') &&
-    !user.roles.some((r) =>
-      ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SALES_AGENT'].includes(r),
-    )
-  );
-}
-
-export function canReadDashboard(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'ACCOUNTANT',
-    'SALES_AGENT',
-  ]);
-}
-
-export function canReadOrders(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'SALES_AGENT',
-    'STOCK_MANAGER',
-  ]);
-}
-
-export function canReadStock(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'STOCK_MANAGER',
-    'SALES_AGENT',
-  ]);
-}
-
-export function canManageDeliveries(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'SALES_AGENT',
-  ]);
-}
-
-export function canReadFinance(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'ACCOUNTANT',
-  ]);
-}
-
-export function canReadReports(user: AuthUserDto | null): boolean {
-  return canReadFinance(user);
-}
-
-export function canViewDeliveryReports(user: AuthUserDto | null): boolean {
-  return canReadFinance(user);
+export function homeHref(
+  user: GestUser | null,
+  roleAccess: Record<string, string[]>,
+): '/courier' | '/boutique' {
+  if (!user) return '/boutique';
+  if (isCourierOnly(user)) return '/courier';
+  return '/boutique';
 }
