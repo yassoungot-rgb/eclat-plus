@@ -50,3 +50,4 @@ android/captures
 
 .android-sdk/
 android/local.properties
+tsconfig.tsbuildinfo
