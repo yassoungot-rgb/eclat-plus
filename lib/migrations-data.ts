@@ -11,5 +11,9 @@ export const EMBEDDED_MIGRATIONS: { name: string; sql: string }[] = [
   {
     "name": "003_delivery_created_by.sql",
     "sql": "ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS created_by_id TEXT;\nCREATE INDEX IF NOT EXISTS deliveries_created_by_idx ON deliveries (created_by_id);\n"
+  },
+  {
+    "name": "004_sessions_indexes.sql",
+    "sql": "CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions (user_id);\nCREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);\n"
   }
 ]
