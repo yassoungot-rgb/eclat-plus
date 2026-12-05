@@ -29,7 +29,12 @@ export default function LoginPage() {
     try {
       const result = await loginRequest(username.trim(), password);
       persistSession(result.accessToken, result.user);
-      router.replace('/home');
+      const courierOnly =
+        result.user.roles.includes('DELIVERY') &&
+        !result.user.roles.some((r) =>
+          ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SALES_AGENT'].includes(r),
+        );
+      router.replace(courierOnly ? '/courier' : '/home');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur de connexion');
     } finally {
