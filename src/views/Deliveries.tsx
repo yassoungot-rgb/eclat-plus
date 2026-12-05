@@ -2,7 +2,8 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useBoutique } from '../lib/store'
-import { formatMoney, formatDateTime } from '../lib/format'
+import { formatMoney, formatDateTime, todayLabel } from '../lib/format'
+import { computeLivreurSituationDuJour } from '../../lib/livreur-situation'
 import {
   CI_PHONE_HINT,
   CI_PHONE_LENGTH,
@@ -88,6 +89,21 @@ export function Deliveries() {
         : [],
     [isLivreur, myDeliveries],
   )
+
+  const livreurSituation = useMemo(() => {
+    if (!isLivreur) return null
+    return computeLivreurSituationDuJour(
+      myDeliveries.map((d) => ({
+        status: d.status,
+        total: d.total,
+        deliveryFee: d.deliveryFee,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+        deliveredAt: d.deliveredAt,
+        saleTotal: d.saleId ? salesById.get(d.saleId)?.total ?? null : null,
+      })),
+    )
+  }, [isLivreur, myDeliveries, salesById])
 
   function draftStatusFor(d: Delivery): DeliveryStatus {
     return livreurDraftStatus[d.id] || d.status
@@ -180,6 +196,41 @@ export function Deliveries() {
           </button>
         )}
       </header>
+
+      {isLivreur && livreurSituation && (
+        <section className="panel" style={{ marginBottom: '1rem' }}>
+          <div className="panel-header">
+            <h2 className="panel-title">Situation journalière</h2>
+            <span className="muted" style={{ fontSize: '0.85rem' }}>
+              {todayLabel()}
+            </span>
+          </div>
+          <section className="stats-row" style={{ marginBottom: 0 }}>
+            <article className="stat">
+              <div className="stat-label">Confirmées</div>
+              <div className="stat-value">{formatMoney(livreurSituation.confirmées.salesTotal)}</div>
+              <div className="stat-hint">{livreurSituation.confirmées.count} livré et payé</div>
+            </article>
+            <article className="stat">
+              <div className="stat-label">Annulées</div>
+              <div className="stat-value">{formatMoney(livreurSituation.annulées.salesTotal)}</div>
+              <div className="stat-hint">{livreurSituation.annulées.count} course(s)</div>
+            </article>
+            <article className="stat">
+              <div className="stat-label">Non livrées</div>
+              <div className="stat-value">{formatMoney(livreurSituation.nonLivrées.salesTotal)}</div>
+              <div className="stat-hint">
+                {livreurSituation.nonLivrées.count} · reporté / ouvert / non livré
+              </div>
+            </article>
+            <article className="stat">
+              <div className="stat-label">Frais de livraison</div>
+              <div className="stat-value">{formatMoney(livreurSituation.fraisLivraison.total)}</div>
+              <div className="stat-hint">{livreurSituation.fraisLivraison.count} course(s)</div>
+            </article>
+          </section>
+        </section>
+      )}
 
       {isLivreur && (
         <section className="panel" style={{ marginBottom: '1rem' }}>

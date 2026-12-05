@@ -1,9 +1,11 @@
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, Package, ShoppingBag, Truck } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useBoutique } from '../lib/store'
 import { ROLE_ACCESS_MODES } from '../lib/roles'
 import { formatMoney, formatTime, isSameDay, todayLabel } from '../lib/format'
+import { computeLivreurSituationDuJour } from '../../lib/livreur-situation'
 import {
   DELIVERY_STATUS_LABELS,
   SALE_STATUS_LABELS,
@@ -26,6 +28,21 @@ export function Dashboard() {
   const deliveries = isLivreur
     ? data.deliveries.filter((d) => d.carrierId === user?.livreurId)
     : data.deliveries
+  const salesById = useMemo(() => new Map(data.sales.map((s) => [s.id, s])), [data.sales])
+  const livreurSituation = useMemo(() => {
+    if (!isLivreur) return null
+    return computeLivreurSituationDuJour(
+      deliveries.map((d) => ({
+        status: d.status,
+        total: d.total,
+        deliveryFee: d.deliveryFee,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+        deliveredAt: d.deliveredAt,
+        saleTotal: d.saleId ? salesById.get(d.saleId)?.total ?? null : null,
+      })),
+    )
+  }, [isLivreur, deliveries, salesById])
   const todaySales = data.sales.filter((s) => isSameDay(s.createdAt) && isCountedSale(s))
   const todayPending = data.sales.filter((s) => isSameDay(s.createdAt) && isPendingSale(s))
   const todayRevenue = todaySales.reduce((s, x) => s + x.total, 0)
@@ -64,30 +81,65 @@ export function Dashboard() {
         {cta}
       </header>
 
-      <section className="stats-row">
-        {showSales && (
-          <article className="stat">
-            <div className="stat-label">CA du jour</div>
-            <div className="stat-value">{formatMoney(todayRevenue)}</div>
-            <div className="stat-hint">
-              {todaySales.length} payée(s)
-              {todayPending.length > 0 ? ` · ${todayPending.length} en attente` : ''}
-            </div>
-          </article>
-        )}
-        {showStock && (
-          <article className="stat">
-            <div className="stat-label">Alertes stock bas</div>
-            <div className="stat-value">{lowStockProducts.length}</div>
-          </article>
-        )}
-        {showDeliveries && (
-          <article className="stat">
-            <div className="stat-label">{isLivreur ? 'Mes livraisons ouvertes' : 'Livraisons ouvertes'}</div>
-            <div className="stat-value">{openDeliveries.length}</div>
-          </article>
-        )}
-      </section>
+      {isLivreur && livreurSituation ? (
+        <section className="panel" style={{ marginBottom: '1rem' }}>
+          <div className="panel-header">
+            <h2 className="panel-title">Situation journalière</h2>
+            <span className="muted" style={{ fontSize: '0.85rem' }}>
+              {todayLabel()}
+            </span>
+          </div>
+          <section className="stats-row" style={{ marginBottom: 0 }}>
+            <article className="stat">
+              <div className="stat-label">Confirmées (livré et payé)</div>
+              <div className="stat-value">{formatMoney(livreurSituation.confirmées.salesTotal)}</div>
+              <div className="stat-hint">{livreurSituation.confirmées.count} course(s)</div>
+            </article>
+            <article className="stat">
+              <div className="stat-label">Annulées</div>
+              <div className="stat-value">{formatMoney(livreurSituation.annulées.salesTotal)}</div>
+              <div className="stat-hint">{livreurSituation.annulées.count} course(s)</div>
+            </article>
+            <article className="stat">
+              <div className="stat-label">Non livrées</div>
+              <div className="stat-value">{formatMoney(livreurSituation.nonLivrées.salesTotal)}</div>
+              <div className="stat-hint">
+                {livreurSituation.nonLivrées.count} · reporté / ouvert / non livré
+              </div>
+            </article>
+            <article className="stat">
+              <div className="stat-label">Frais de livraison</div>
+              <div className="stat-value">{formatMoney(livreurSituation.fraisLivraison.total)}</div>
+              <div className="stat-hint">{livreurSituation.fraisLivraison.count} course(s) du jour</div>
+            </article>
+          </section>
+        </section>
+      ) : (
+        <section className="stats-row">
+          {showSales && (
+            <article className="stat">
+              <div className="stat-label">CA du jour</div>
+              <div className="stat-value">{formatMoney(todayRevenue)}</div>
+              <div className="stat-hint">
+                {todaySales.length} payée(s)
+                {todayPending.length > 0 ? ` · ${todayPending.length} en attente` : ''}
+              </div>
+            </article>
+          )}
+          {showStock && (
+            <article className="stat">
+              <div className="stat-label">Alertes stock bas</div>
+              <div className="stat-value">{lowStockProducts.length}</div>
+            </article>
+          )}
+          {showDeliveries && (
+            <article className="stat">
+              <div className="stat-label">Livraisons ouvertes</div>
+              <div className="stat-value">{openDeliveries.length}</div>
+            </article>
+          )}
+        </section>
+      )}
 
       <div className="grid-2">
         {showStock && (
