@@ -1,19 +1,30 @@
-import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AppState,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type AppStateStatus,
+} from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { formatFcfa } from '@eclat-plus/shared';
 import { LivreurStatusPicker } from '@/components/livreur-status-picker';
 import {
   BrandTitle,
   Button,
-  Card,
   ErrorBox,
   Muted,
   ScreenScroll,
-  SectionTitle,
 } from '@/components/ui';
 import { apiFetch, type Delivery } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import {
+  countNewDeliveries,
+  loadSeenDeliveryIds,
+  markAllSeen,
+  saveSeenDeliveryIds,
+} from '@/lib/courier-seen';
 import {
   COURIER_DONE_STATUSES,
   STATUS_LABELS,
@@ -24,7 +35,9 @@ import {
   computeLivreurSituationDuJour,
   type LivreurSituationDuJour,
 } from '@/lib/livreur-situation';
-import { colors } from '@/lib/theme';
+import { colors, courierZones } from '@/lib/theme';
+
+const POLL_MS = 20_000;
 
 export default function CourierMissionsScreen() {
   const { token, user, logout } = useAuth();
@@ -33,9 +46,21 @@ export default function CourierMissionsScreen() {
   const [situation, setSituation] = useState<LivreurSituationDuJour | null>(
     null,
   );
+  const [seenIds, setSeenIds] = useState<Set<string>>(new Set());
+  const [seenReady, setSeenReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const seenRef = useRef(seenIds);
+  seenRef.current = seenIds;
+
+  useEffect(() => {
+    void (async () => {
+      const seen = await loadSeenDeliveryIds();
+      setSeenIds(seen);
+      setSeenReady(true);
+    })();
+  }, []);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -64,25 +89,48 @@ export default function CourierMissionsScreen() {
         );
         if (sit?.situation) nextSituation = sit.situation;
       } catch {
-        // Endpoint may not be live yet — local compute stays as fallback.
+        /* local fallback */
       }
       setSituation(nextSituation);
       setError(null);
+
+      // First sync on device: seed current courses as seen (no false flood).
+      if (seenReady && seenRef.current.size === 0 && list.length > 0) {
+        const seeded = markAllSeen(list, new Set());
+        setSeenIds(seeded);
+        await saveSeenDeliveryIds(seeded);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
     }
-  }, [token]);
+  }, [token, seenReady]);
 
   useFocusEffect(
     useCallback(() => {
       void load();
+      const id = setInterval(() => void load(), POLL_MS);
+      return () => clearInterval(id);
     }, [load]),
   );
+
+  useEffect(() => {
+    const onChange = (state: AppStateStatus) => {
+      if (state === 'active') void load();
+    };
+    const sub = AppState.addEventListener('change', onChange);
+    return () => sub.remove();
+  }, [load]);
 
   async function onRefresh() {
     setRefreshing(true);
     await load();
     setRefreshing(false);
+  }
+
+  async function acknowledgeNew() {
+    const next = markAllSeen(deliveries, seenIds);
+    setSeenIds(next);
+    await saveSeenDeliveryIds(next);
   }
 
   async function applyStatus(d: Delivery, status: LivreurStatusValue) {
@@ -107,6 +155,7 @@ export default function CourierMissionsScreen() {
   const done = deliveries.filter((d) =>
     (COURIER_DONE_STATUSES as readonly string[]).includes(d.status),
   );
+  const newCount = seenReady ? countNewDeliveries(deliveries, seenIds) : 0;
 
   return (
     <ScreenScroll refreshing={refreshing} onRefresh={() => void onRefresh()}>
@@ -117,9 +166,44 @@ export default function CourierMissionsScreen() {
       </Muted>
       <ErrorBox message={error} />
 
+      {newCount > 0 ? (
+        <Pressable
+          onPress={() => void acknowledgeNew()}
+          style={({ pressed }) => [
+            styles.notifBanner,
+            { opacity: pressed ? 0.9 : 1 },
+          ]}
+        >
+          <View style={styles.notifBadge}>
+            <Text style={styles.notifBadgeText}>{newCount}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.notifTitle}>
+              {newCount === 1
+                ? '1 nouvelle livraison assignée'
+                : `${newCount} nouvelles livraisons assignées`}
+            </Text>
+            <Text style={styles.notifHint}>Appuyer pour marquer comme vues</Text>
+          </View>
+        </Pressable>
+      ) : null}
+
+      {/* 1 — Situation journalière (mint logo) */}
       {situation ? (
-        <Card>
-          <Text style={styles.situationTitle}>Situation journalière</Text>
+        <View
+          style={[
+            styles.zone,
+            {
+              backgroundColor: courierZones.situation.bg,
+              borderColor: courierZones.situation.border,
+            },
+          ]}
+        >
+          <Text
+            style={[styles.zoneTitle, { color: courierZones.situation.title }]}
+          >
+            Situation journalière
+          </Text>
           <Muted>Aujourd’hui · {situation.date}</Muted>
           <View style={styles.situationGrid}>
             <SituationStat
@@ -127,76 +211,146 @@ export default function CourierMissionsScreen() {
               hint="Livré et payé"
               value={situation.confirmées.salesTotal}
               count={situation.confirmées.count}
+              accent={courierZones.situation.accent}
             />
             <SituationStat
               label="Annulées"
               hint="Annulé"
               value={situation.annulées.salesTotal}
               count={situation.annulées.count}
+              accent={colors.logoRed}
             />
             <SituationStat
               label="Non livrées"
               hint="Reporté / ouvert / non livré"
               value={situation.nonLivrées.salesTotal}
               count={situation.nonLivrées.count}
+              accent={colors.ink}
             />
             <SituationStat
               label="Frais livraison"
               hint="Cumul du jour"
               value={situation.fraisLivraison.total}
               count={situation.fraisLivraison.count}
+              accent={colors.gold}
             />
           </View>
-        </Card>
+        </View>
       ) : null}
 
-      <SectionTitle>À valider ({pending.length})</SectionTitle>
-      {pending.length === 0 ? <Muted>Aucune course ouverte.</Muted> : null}
-      {pending.map((d) => (
-        <Card key={d.id}>
+      {/* 2 — À valider (red logo) */}
+      <View
+        style={[
+          styles.zone,
+          {
+            backgroundColor: courierZones.pending.bg,
+            borderColor: courierZones.pending.border,
+          },
+        ]}
+      >
+        <View style={styles.zoneHeaderRow}>
+          <Text
+            style={[styles.zoneTitle, { color: courierZones.pending.title }]}
+          >
+            Livraisons à valider
+          </Text>
+          <View
+            style={[
+              styles.countPill,
+              { backgroundColor: courierZones.pending.accent },
+            ]}
+          >
+            <Text style={styles.countPillText}>{pending.length}</Text>
+          </View>
+        </View>
+        {pending.length === 0 ? (
+          <Muted>Aucune course ouverte.</Muted>
+        ) : (
+          pending.map((d) => {
+            const isNew = seenReady && seenIds.size > 0 && !seenIds.has(d.id);
+            return (
+              <View
+                key={d.id}
+                style={[styles.innerCard, isNew && styles.innerCardNew]}
+              >
+                {isNew ? (
+                  <Text style={styles.newTag}>Nouvelle</Text>
+                ) : null}
+                <Pressable
+                  onPress={() => router.push(`/courier/mission/${d.id}`)}
+                  style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
+                >
+                  <Text style={styles.badge}>
+                    {STATUS_LABELS[d.status] ?? d.status} · {d.trackingCode}
+                  </Text>
+                  <Text style={styles.name}>{d.customerName}</Text>
+                  <Muted>
+                    {d.address}
+                    {d.city ? `, ${d.city}` : ''}
+                  </Muted>
+                  <Text style={[styles.total, { color: colors.logoRed }]}>
+                    {formatFcfa(d.total)}
+                  </Text>
+                </Pressable>
+                <LivreurStatusPicker
+                  currentStatus={d.status}
+                  trackingCode={d.trackingCode}
+                  saleId={d.saleId}
+                  busy={busyId === d.id}
+                  onConfirm={(status) => applyStatus(d, status)}
+                />
+              </View>
+            );
+          })
+        )}
+      </View>
+
+      {/* 3 — Validées (black / charcoal) */}
+      <View
+        style={[
+          styles.zone,
+          {
+            backgroundColor: courierZones.done.bg,
+            borderColor: courierZones.done.border,
+          },
+        ]}
+      >
+        <View style={styles.zoneHeaderRow}>
+          <Text style={[styles.zoneTitle, { color: courierZones.done.title }]}>
+            Livraisons déjà validées
+          </Text>
+          <View
+            style={[
+              styles.countPill,
+              { backgroundColor: courierZones.done.accent },
+            ]}
+          >
+            <Text style={styles.countPillText}>{done.length}</Text>
+          </View>
+        </View>
+        {done.length === 0 ? <Muted>Aucune course verrouillée.</Muted> : null}
+        {done.map((d) => (
           <Pressable
+            key={d.id}
             onPress={() => router.push(`/courier/mission/${d.id}`)}
-            style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
+            style={({ pressed }) => [
+              styles.innerCard,
+              { opacity: pressed ? 0.85 : 1 },
+            ]}
           >
             <Text style={styles.badge}>
               {STATUS_LABELS[d.status] ?? d.status} · {d.trackingCode}
             </Text>
             <Text style={styles.name}>{d.customerName}</Text>
-            <Muted>
-              {d.address}
-              {d.city ? `, ${d.city}` : ''}
-            </Muted>
-            <Text style={styles.total}>{formatFcfa(d.total)}</Text>
-          </Pressable>
-          <LivreurStatusPicker
-            currentStatus={d.status}
-            trackingCode={d.trackingCode}
-            saleId={d.saleId}
-            busy={busyId === d.id}
-            onConfirm={(status) => applyStatus(d, status)}
-          />
-        </Card>
-      ))}
-
-      <SectionTitle>Terminées / verrouillées ({done.length})</SectionTitle>
-      {done.map((d) => (
-        <Pressable
-          key={d.id}
-          onPress={() => router.push(`/courier/mission/${d.id}`)}
-          style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
-        >
-          <Card>
-            <Text style={styles.badge}>
-              {STATUS_LABELS[d.status] ?? d.status} · {d.trackingCode}
-            </Text>
-            <Text style={styles.name}>{d.customerName}</Text>
             <Muted>Verrouillé</Muted>
-            <Text style={styles.total}>{formatFcfa(d.total)}</Text>
-          </Card>
-        </Pressable>
-      ))}
+            <Text style={[styles.total, { color: colors.logoBlack }]}>
+              {formatFcfa(d.total)}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
 
-      <View style={{ marginTop: 16 }}>
+      <View style={{ marginTop: 8 }}>
         <Button
           title="Se déconnecter"
           onPress={() => void logout()}
@@ -212,15 +366,17 @@ function SituationStat({
   hint,
   value,
   count,
+  accent,
 }: {
   label: string;
   hint: string;
   value: number;
   count: number;
+  accent: string;
 }) {
   return (
     <View style={styles.situationStat}>
-      <Text style={styles.situationLabel}>{label}</Text>
+      <Text style={[styles.situationLabel, { color: accent }]}>{label}</Text>
       <Text style={styles.situationValue}>{formatFcfa(value)}</Text>
       <Text style={styles.situationHint}>
         {count} · {hint}
@@ -230,6 +386,96 @@ function SituationStat({
 }
 
 const styles = StyleSheet.create({
+  notifBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.logoRed,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+  },
+  notifBadge: {
+    minWidth: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  notifBadgeText: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 16,
+    color: colors.logoRed,
+  },
+  notifTitle: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 15,
+    color: colors.white,
+  },
+  notifHint: {
+    marginTop: 2,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.88)',
+  },
+  zone: {
+    borderRadius: 18,
+    borderWidth: 1.5,
+    padding: 14,
+    marginBottom: 14,
+  },
+  zoneHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    gap: 10,
+  },
+  zoneTitle: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 17,
+    flex: 1,
+  },
+  countPill: {
+    minWidth: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  countPillText: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 13,
+    color: colors.white,
+  },
+  innerCard: {
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
+    marginTop: 10,
+  },
+  innerCardNew: {
+    borderColor: colors.logoRed,
+    borderWidth: 1.5,
+  },
+  newTag: {
+    alignSelf: 'flex-start',
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+    color: colors.white,
+    backgroundColor: colors.logoRed,
+    overflow: 'hidden',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginBottom: 6,
+    textTransform: 'uppercase',
+  },
   badge: {
     fontFamily: 'Manrope_600SemiBold',
     fontSize: 12,
@@ -246,13 +492,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
     fontFamily: 'Manrope_700Bold',
     fontSize: 15,
-    color: colors.roseDeep,
-  },
-  situationTitle: {
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 16,
-    color: colors.ink,
-    marginBottom: 2,
   },
   situationGrid: {
     marginTop: 12,
@@ -266,7 +505,6 @@ const styles = StyleSheet.create({
   situationLabel: {
     fontFamily: 'Manrope_600SemiBold',
     fontSize: 12,
-    color: colors.muted,
     textTransform: 'uppercase',
   },
   situationValue: {

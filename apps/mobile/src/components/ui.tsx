@@ -1,5 +1,6 @@
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -55,7 +56,12 @@ export function ScreenScroll({
 export function BrandTitle({ subtitle }: { subtitle?: string }) {
   return (
     <View style={styles.brandBlock}>
-      <Text style={styles.brand}>ECLAT-PLUS</Text>
+      <Image
+        source={require('../../assets/logo-eclat-plus.jpg')}
+        style={styles.brandLogo}
+        accessibilityLabel="ECLAT-PLUS"
+        resizeMode="contain"
+      />
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
     </View>
   );
@@ -166,15 +172,15 @@ const styles = StyleSheet.create({
   },
   brandBlock: {
     marginBottom: 16,
+    alignItems: 'flex-start',
   },
-  brand: {
-    fontFamily: 'Fraunces_600SemiBold',
-    fontSize: 28,
-    color: colors.ink,
-    letterSpacing: 0.4,
+  brandLogo: {
+    width: 112,
+    height: 112,
+    borderRadius: 56,
   },
   subtitle: {
-    marginTop: 4,
+    marginTop: 8,
     fontFamily: 'Manrope_500Medium',
     fontSize: 14,
     color: colors.muted,
