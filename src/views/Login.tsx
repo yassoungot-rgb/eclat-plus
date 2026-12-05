@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { PasswordField } from '../components/PasswordField'
 import { useAuth } from '../lib/auth'
 
 /** Modes affichés sur la page de garde (liste déroulante) — aucun identifiant prérempli. */
@@ -83,16 +84,13 @@ export function Login() {
             autoComplete="username"
           />
         </div>
-        <div className="field">
-          <label>Mot de passe</label>
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            autoComplete="current-password"
-          />
-        </div>
+        <PasswordField
+          label="Mot de passe"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+          autoComplete="current-password"
+        />
         <button type="submit" className="btn btn-primary login-submit" disabled={busy}>
           {busy ? 'Connexion…' : 'Se connecter'}
         </button>
