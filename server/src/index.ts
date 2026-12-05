@@ -872,10 +872,34 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
 
   const t = now()
   let cancelledSaleId: string | undefined
+  let paidSaleId: string | undefined
   const tx = db.transaction(() => {
-    db.prepare(
-      `UPDATE deliveries SET status=?, updated_at=?, delivered_at=CASE WHEN ?='livrée' THEN ? ELSE delivered_at END WHERE id=?`,
-    ).run(status, t, status, t, delivery.id)
+    if (status === 'livrée') {
+      db.prepare(
+        `UPDATE deliveries SET status=?, updated_at=?,
+         delivered_at=CASE WHEN delivered_at IS NULL OR delivered_at = '' THEN ? ELSE delivered_at END,
+         payment_confirmed_at=COALESCE(payment_confirmed_at, ?),
+         payment_confirmed_by_id=COALESCE(payment_confirmed_by_id, ?),
+         payment_confirmed_by_name=COALESCE(payment_confirmed_by_name, ?)
+         WHERE id=?`,
+      ).run(status, t, t, t, user.id, user.name, delivery.id)
+      const saleId = delivery.sale_id ? String(delivery.sale_id) : ''
+      if (saleId) {
+        const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(saleId) as
+          | Record<string, unknown>
+          | undefined
+        if (sale && String(sale.status) === 'en_attente') {
+          db.prepare(
+            `UPDATE sales SET status='payée', paid_at=?, paid_by_id=?, paid_by_name=? WHERE id=?`,
+          ).run(t, user.id, user.name, sale.id)
+          paidSaleId = String(sale.id)
+        }
+      }
+    } else {
+      db.prepare(
+        `UPDATE deliveries SET status=?, updated_at=?, delivered_at=CASE WHEN ?='livrée' THEN ? ELSE delivered_at END WHERE id=?`,
+      ).run(status, t, status, t, delivery.id)
+    }
 
     if (status === 'annulée' && previousStatus !== 'annulée') {
       const saleId = delivery.sale_id ? String(delivery.sale_id) : ''
@@ -953,12 +977,13 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
   })
   tx()
 
+  const linkedSaleId = cancelledSaleId || paidSaleId
   res.json({
     delivery: mapDelivery(
       db.prepare('SELECT * FROM deliveries WHERE id = ?').get(delivery.id) as Record<string, unknown>,
     ),
-    sale: cancelledSaleId
-      ? mapSale(db.prepare('SELECT * FROM sales WHERE id = ?').get(cancelledSaleId) as Record<string, unknown>)
+    sale: linkedSaleId
+      ? mapSale(db.prepare('SELECT * FROM sales WHERE id = ?').get(linkedSaleId) as Record<string, unknown>)
       : undefined,
   })
 })

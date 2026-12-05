@@ -1306,12 +1306,37 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
         const t = now()
         let cancelledSaleId: string | undefined
+        let paidSaleId: string | undefined
         await withTransaction(async (q) => {
-          // Status alone never marks a sale as paid — COD confirmation is a separate action.
-          await q(
-            `UPDATE deliveries SET status=$1, updated_at=$2, delivered_at=CASE WHEN $3='livrée' THEN $4 ELSE delivered_at END WHERE id=$5`,
-            [status, t, status, t, delivery.id],
-          )
+          // « Livré et payé » marks delivery delivered and records COD payment confirmation.
+          if (status === 'livrée') {
+            await q(
+              `UPDATE deliveries SET status=$1, updated_at=$2,
+               delivered_at=CASE WHEN delivered_at IS NULL OR delivered_at = '' THEN $3 ELSE delivered_at END,
+               payment_confirmed_at=COALESCE(payment_confirmed_at, $3),
+               payment_confirmed_by_id=COALESCE(payment_confirmed_by_id, $4),
+               payment_confirmed_by_name=COALESCE(payment_confirmed_by_name, $5)
+               WHERE id=$6`,
+              [status, t, t, authed.id, authed.name, delivery.id],
+            )
+            const saleId = delivery.sale_id ? String(delivery.sale_id) : ''
+            if (saleId) {
+              const saleRows = await q<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [saleId])
+              const sale = saleRows[0]
+              if (sale && String(sale.status) === 'en_attente') {
+                await q(
+                  `UPDATE sales SET status='payée', paid_at=$1, paid_by_id=$2, paid_by_name=$3 WHERE id=$4`,
+                  [t, authed.id, authed.name, sale.id],
+                )
+                paidSaleId = String(sale.id)
+              }
+            }
+          } else {
+            await q(
+              `UPDATE deliveries SET status=$1, updated_at=$2, delivered_at=CASE WHEN $3='livrée' THEN $4 ELSE delivered_at END WHERE id=$5`,
+              [status, t, status, t, delivery.id],
+            )
+          }
 
           // Livreur/admin cancel → linked sale becomes annulée (red/locked) and stock is restored.
           if (status === 'annulée' && previousStatus !== 'annulée') {
@@ -1397,15 +1422,14 @@ export async function handleApiRequest(request: Request): Promise<Response> {
           }
         })
 
+        const linkedSaleId = cancelledSaleId || paidSaleId
         return respond(200, {
           delivery: mapDelivery(
             (await sqlOne<Record<string, unknown>>('SELECT * FROM deliveries WHERE id = $1', [delivery.id]))!,
           ),
-          sale: cancelledSaleId
+          sale: linkedSaleId
             ? mapSale(
-                (await sqlOne<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [
-                  cancelledSaleId,
-                ]))!,
+                (await sqlOne<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [linkedSaleId]))!,
               )
             : undefined,
         })
