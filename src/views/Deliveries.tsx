@@ -29,9 +29,9 @@ export function Deliveries() {
     useBoutique()
   const isLivreur = user?.role === 'livreur'
   const isSuperAdmin = user?.role === 'superadmin'
-  const canEditStatus =
-    user?.role === 'livreur' || user?.role === 'admin' || user?.role === 'superadmin'
-  const canConfirmPayment = canEditStatus
+  /** In-table status edits: gérants only. Livreurs validate outside the table. */
+  const canEditStatusInTable = user?.role === 'admin' || user?.role === 'superadmin'
+  const canConfirmPayment = canEditStatusInTable
   const [filter, setFilter] = useState<DeliveryStatus | 'all'>('all')
   const [showForm, setShowForm] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -45,6 +45,7 @@ export function Deliveries() {
   const [unlockTarget, setUnlockTarget] = useState<{ delivery: Delivery; status: DeliveryStatus } | null>(
     null,
   )
+  const [validatingId, setValidatingId] = useState<string | null>(null)
 
   const salesById = useMemo(() => new Map(data.sales.map((s) => [s.id, s])), [data.sales])
 
@@ -57,6 +58,40 @@ export function Deliveries() {
     () => (filter === 'all' ? myDeliveries : myDeliveries.filter((d) => d.status === filter)),
     [myDeliveries, filter],
   )
+
+  /** Open courses the livreur can still validate (one-shot « Livré et payé »). */
+  const livreurPending = useMemo(
+    () =>
+      isLivreur
+        ? myDeliveries.filter((d) => d.status !== 'livrée' && d.status !== 'annulée')
+        : [],
+    [isLivreur, myDeliveries],
+  )
+
+  async function validateLivreurDelivery(d: Delivery) {
+    const sale = d.saleId ? salesById.get(d.saleId) : undefined
+    const ok = confirm(
+      `Confirmer « Livré et payé » pour ${d.trackingCode}` +
+        (sale ? ` (vente ${sale.id})` : '') +
+        ' ?\n\nAprès validation, vous ne pourrez plus modifier ce statut.',
+    )
+    if (!ok) return
+    setValidatingId(d.id)
+    try {
+      const r = await updateDeliveryStatus(d.id, 'livrée')
+      if (r.ok === false) {
+        flash(r.error)
+        return
+      }
+      flash(
+        r.sale?.status === 'payée'
+          ? `Livré et payé — vente ${r.sale.id} passée en Payée.`
+          : `Livré et payé — ${d.trackingCode} validé.`,
+      )
+    } finally {
+      setValidatingId(null)
+    }
+  }
 
   function flash(msg: string) {
     setToast(msg)
@@ -89,7 +124,7 @@ export function Deliveries() {
           <h1 className="page-title">Livraisons</h1>
           <p className="page-subtitle">
             {isLivreur
-              ? 'Vos courses — « Livré et payé » marque aussi la vente comme payée'
+              ? 'Vos courses — validez une fois « Livré et payé » (choix unique, non modifiable ensuite)'
               : 'Suivi ECLAT PLUS · « Livré et payé » passe la vente de « en attente » à « Payée »'}
           </p>
         </div>
@@ -99,6 +134,56 @@ export function Deliveries() {
           </button>
         )}
       </header>
+
+      {isLivreur && (
+        <section className="panel" style={{ marginBottom: '1rem' }}>
+          <div className="panel-header">
+            <h2 className="panel-title">Valider une course</h2>
+          </div>
+          <p className="muted" style={{ marginTop: 0 }}>
+            Choix unique : <strong>Livré et payé</strong>. Après confirmation, le statut est verrouillé.
+          </p>
+          {livreurPending.length === 0 ? (
+            <p className="empty">Aucune course en attente de validation.</p>
+          ) : (
+            <div className="livreur-validate-list">
+              {livreurPending.map((d) => {
+                const sale = d.saleId ? salesById.get(d.saleId) : undefined
+                return (
+                  <div key={d.id} className="livreur-validate-row">
+                    <div>
+                      <div className="strong">{d.trackingCode}</div>
+                      <div className="muted" style={{ fontSize: '0.85rem' }}>
+                        {d.customerName}
+                        {sale ? ` · ${sale.id}` : ''} · {formatMoney(d.total)}
+                      </div>
+                      <div className="muted" style={{ fontSize: '0.8rem', marginTop: 2 }}>
+                        Statut actuel : {DELIVERY_STATUS_LABELS[d.status]}
+                      </div>
+                    </div>
+                    <div className="livreur-validate-actions">
+                      <label className="field" style={{ margin: 0, minWidth: '11rem' }}>
+                        <span className="muted" style={{ fontSize: '0.75rem' }}>Statut</span>
+                        <select className="status-select" value="livrée" disabled>
+                          <option value="livrée">{DELIVERY_STATUS_LABELS.livrée}</option>
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={validatingId === d.id}
+                        onClick={() => void validateLivreurDelivery(d)}
+                      >
+                        {validatingId === d.id ? 'Validation…' : 'Valider'}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="panel">
         <div className="chips" style={{ marginBottom: '1rem' }}>
@@ -132,6 +217,8 @@ export function Deliveries() {
                   const locked = d.status === 'annulée' || sale?.status === 'annulée'
                   const awaiting = sale?.status === 'en_attente' && d.status !== 'annulée'
                   const statusLockedForUser = d.status === 'annulée' && !isSuperAdmin
+                  const livreurLocked =
+                    isLivreur && (d.status === 'livrée' || d.status === 'annulée')
                   return (
                     <tr
                       key={d.id}
@@ -153,7 +240,7 @@ export function Deliveries() {
                       </td>
                       <td className="strong">{formatMoney(d.total)}</td>
                       <td>
-                        {canEditStatus && !statusLockedForUser ? (
+                        {canEditStatusInTable && !statusLockedForUser ? (
                           <select
                             className="status-select"
                             value={d.status}
@@ -196,9 +283,17 @@ export function Deliveries() {
                             ))}
                           </select>
                         ) : (
-                          <span className={`badge ${locked ? 'badge-danger' : 'badge-info'}`}>
+                          <span
+                            className={`badge ${
+                              locked || d.status === 'annulée'
+                                ? 'badge-danger'
+                                : d.status === 'livrée'
+                                  ? 'badge-ok'
+                                  : 'badge-info'
+                            }`}
+                          >
                             {DELIVERY_STATUS_LABELS[d.status]}
-                            {statusLockedForUser ? ' · verrouillée' : ''}
+                            {statusLockedForUser || livreurLocked ? ' · verrouillé' : ''}
                           </span>
                         )}
                       </td>
@@ -225,9 +320,9 @@ export function Deliveries() {
                                 Confirmer paiement
                               </button>
                             )}
-                            {awaiting && !canConfirmPayment && (
+                            {awaiting && isLivreur && (
                               <div className="muted" style={{ fontSize: '0.75rem', marginTop: 4 }}>
-                                Paiement à confirmer par le livreur ou un gérant
+                                Passe en Payée à la validation « Livré et payé »
                               </div>
                             )}
                           </>

@@ -1289,6 +1289,19 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         if (!allowed.includes(status)) return respond(400, { error: 'Statut invalide.' })
 
         const previousStatus = String(delivery.status || '')
+        // Livreurs: one-shot validation only — « Livré et payé », then locked.
+        if (authed.role === 'livreur') {
+          if (previousStatus === 'livrée' || previousStatus === 'annulée') {
+            return respond(403, {
+              error: 'Cette livraison est déjà validée et ne peut plus être modifiée.',
+            })
+          }
+          if (status !== 'livrée') {
+            return respond(403, {
+              error: 'Le livreur ne peut valider que le statut « Livré et payé ».',
+            })
+          }
+        }
         // Unlocking a cancelled delivery requires Super Admin password.
         if (previousStatus === 'annulée' && status !== 'annulée') {
           if (authed.role !== 'superadmin') {

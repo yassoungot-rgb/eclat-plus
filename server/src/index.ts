@@ -856,6 +856,18 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
   if (!allowed.includes(status)) return res.status(400).json({ error: 'Statut invalide.' })
 
   const previousStatus = String(delivery.status || '')
+  if (user.role === 'livreur') {
+    if (previousStatus === 'livrée' || previousStatus === 'annulée') {
+      return res.status(403).json({
+        error: 'Cette livraison est déjà validée et ne peut plus être modifiée.',
+      })
+    }
+    if (status !== 'livrée') {
+      return res.status(403).json({
+        error: 'Le livreur ne peut valider que le statut « Livré et payé ».',
+      })
+    }
+  }
   if (previousStatus === 'annulée' && status !== 'annulée') {
     if (user.role !== 'superadmin') {
       return res.status(403).json({
