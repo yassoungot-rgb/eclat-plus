@@ -15,6 +15,7 @@ import { useAuth } from '@/lib/auth';
 import {
   DEFAULT_API_URL,
   getApiUrl,
+  healthCheck,
   initApiUrl,
   setApiUrl,
 } from '@/lib/api';
@@ -29,6 +30,7 @@ export default function LoginScreen() {
   const [apiUrl, setApiUrlField] = useState(DEFAULT_API_URL);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [health, setHealth] = useState<string | null>(null);
 
   useEffect(() => {
     void initApiUrl().then((url) => setApiUrlField(url));
@@ -43,8 +45,11 @@ export default function LoginScreen() {
   async function onSubmit() {
     setBusy(true);
     setError(null);
+    setHealth(null);
     try {
       await setApiUrl(apiUrl);
+      const h = await healthCheck();
+      setHealth(h.ok ? `API OK · ${h.service || 'eclat-plus'}` : 'API indisponible');
       const u = await login(username, password);
       router.replace(isCourierOnly(u) ? '/courier' : '/boutique');
     } catch (e) {
@@ -64,13 +69,13 @@ export default function LoginScreen() {
         <BrandTitle subtitle="Gestion boutique · Côte d’Ivoire" />
         <View style={styles.panel}>
           <ErrorBox message={error} />
-          <Label>URL API (réseau local)</Label>
+          <Label>URL API</Label>
           <Input
             autoCapitalize="none"
             autoCorrect={false}
             value={apiUrl}
             onChangeText={setApiUrlField}
-            placeholder="http://192.168.1.20:3001/api/v1"
+            placeholder="https://eclat-plus.apps.grok.bot/api"
           />
           <Label>Identifiant</Label>
           <Input
@@ -78,7 +83,7 @@ export default function LoginScreen() {
             autoCorrect={false}
             value={username}
             onChangeText={setUsername}
-            placeholder="livreur"
+            placeholder="identifiant"
           />
           <Label>Mot de passe</Label>
           <Input
@@ -94,7 +99,10 @@ export default function LoginScreen() {
             disabled={busy || !username || !password || !apiUrl}
           />
           <Muted>
-            Téléphone et PC sur le même Wi‑Fi. API active : {getApiUrl()}
+            Défaut live : {DEFAULT_API_URL}
+            {'\n'}
+            Actuelle : {getApiUrl()}
+            {health ? `\n${health}` : ''}
           </Muted>
         </View>
       </KeyboardAvoidingView>

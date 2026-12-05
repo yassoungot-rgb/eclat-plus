@@ -12,7 +12,7 @@ import {
   ScreenScroll,
   SectionTitle,
 } from '@/components/ui';
-import { apiFetch, type DashboardData } from '@/lib/api';
+import { apiFetch, type FinanceDashboard } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import {
   canManageDeliveries,
@@ -22,11 +22,18 @@ import {
   canReadReports,
   canReadStock,
   isCourier,
+  roleLabel,
 } from '@/lib/permissions';
 import { colors } from '@/lib/theme';
 
 type NavItem = {
-  href: '/boutique/orders' | '/boutique/stock' | '/boutique/deliveries' | '/boutique/finance' | '/boutique/reports' | '/courier';
+  href:
+    | '/boutique/orders'
+    | '/boutique/stock'
+    | '/boutique/deliveries'
+    | '/boutique/finance'
+    | '/boutique/reports'
+    | '/courier';
   label: string;
   hint: string;
 };
@@ -34,7 +41,7 @@ type NavItem = {
 export default function BoutiqueHomeScreen() {
   const { token, user, logout } = useAuth();
   const router = useRouter();
-  const [dash, setDash] = useState<DashboardData | null>(null);
+  const [dash, setDash] = useState<FinanceDashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -44,8 +51,12 @@ export default function BoutiqueHomeScreen() {
       return;
     }
     try {
-      const d = await apiFetch<DashboardData>('/dashboard', { token });
-      setDash(d);
+      const today = new Date().toISOString().slice(0, 10);
+      const res = await apiFetch<{ dashboard: FinanceDashboard }>(
+        `/finance/dashboard?from=${today}&to=${today}`,
+        { token },
+      );
+      setDash(res.dashboard);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
@@ -68,8 +79,8 @@ export default function BoutiqueHomeScreen() {
   if (canReadOrders(user)) {
     links.push({
       href: '/boutique/orders',
-      label: 'Commandes',
-      hint: 'Lecture des commandes',
+      label: 'Ventes',
+      hint: 'Lecture des ventes',
     });
   }
   if (canReadStock(user)) {
@@ -89,18 +100,18 @@ export default function BoutiqueHomeScreen() {
   if (canReadFinance(user)) {
     links.push({
       href: '/boutique/finance',
-      label: 'Encaissements',
-      hint: 'Recettes & créances',
+      label: 'Finances',
+      hint: 'CA, trésorerie, dépenses',
     });
   }
   if (canReadReports(user)) {
     links.push({
       href: '/boutique/reports',
       label: 'Rapports',
-      hint: 'Bilans période (lecture)',
+      hint: 'Bilan période (lecture)',
     });
   }
-  if (isCourier(user) || user?.roles.includes('SUPER_ADMIN')) {
+  if (isCourier(user) || user?.role === 'superadmin') {
     links.push({
       href: '/courier',
       label: 'Espace livreur',
@@ -110,30 +121,28 @@ export default function BoutiqueHomeScreen() {
 
   return (
     <ScreenScroll refreshing={refreshing} onRefresh={() => void onRefresh()}>
-      <BrandTitle subtitle={`${user?.name ?? ''} · ${user?.roles.join(', ')}`} />
+      <BrandTitle
+        subtitle={`${user?.name ?? ''} · ${roleLabel(user?.role)}`}
+      />
       <ErrorBox message={error} />
 
       {canReadDashboard(user) && dash ? (
         <Card>
-          <SectionTitle>Résumé</SectionTitle>
-          <RowBetween left="CA (payé/livré)" right={formatFcfa(dash.ca.total)} />
+          <SectionTitle>Résumé du jour</SectionTitle>
+          <RowBetween left="CA (payé)" right={formatFcfa(dash.revenue)} />
+          <RowBetween left="Dépenses" right={formatFcfa(dash.expenses)} />
+          <RowBetween left="Achats" right={formatFcfa(dash.purchases)} />
           <RowBetween
-            left="Encaissements"
-            right={formatFcfa(dash.encaissements.total)}
+            left="Trésorerie"
+            right={formatFcfa(dash.treasuryBalance)}
           />
           <RowBetween
-            left="Reversements"
-            right={formatFcfa(dash.remittances.total)}
-          />
-          <RowBetween left="Dépenses" right={formatFcfa(dash.depenses.total)} />
-          <RowBetween
-            left="Caisse attendue (E)"
-            right={formatFcfa(dash.caisse.E)}
+            left="Résultat estimé"
+            right={formatFcfa(dash.estimatedResult)}
           />
           <Muted>
-            Livraisons actives : {dash.livraisons.active} · Alertes stock :{' '}
-            {dash.stocks.lowStock + dash.stocks.outOfStock} · Impayés :{' '}
-            {dash.commandes.unpaidOpen}
+            Ventes : {dash.salesCount} · Unités : {dash.unitsSold} · Dettes
+            fournisseurs : {formatFcfa(dash.supplierDebt)}
           </Muted>
         </Card>
       ) : null}
@@ -161,7 +170,11 @@ export default function BoutiqueHomeScreen() {
       )}
 
       <View style={{ marginTop: 12 }}>
-        <Button title="Se déconnecter" onPress={() => void logout()} variant="ghost" />
+        <Button
+          title="Se déconnecter"
+          onPress={() => void logout()}
+          variant="ghost"
+        />
       </View>
     </ScreenScroll>
   );

@@ -8,7 +8,12 @@ import {
   ScreenScroll,
   SectionTitle,
 } from '@/components/ui';
-import { apiFetch, type StockAlerts } from '@/lib/api';
+import {
+  apiFetch,
+  buildStockAlerts,
+  type Product,
+  type StockAlerts,
+} from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { canReadStock } from '@/lib/permissions';
 import { colors } from '@/lib/theme';
@@ -23,8 +28,10 @@ export default function StockScreen() {
   const load = useCallback(async () => {
     if (!token || !allowed) return;
     try {
-      const a = await apiFetch<StockAlerts>('/stock/alerts', { token });
-      setAlerts(a);
+      const res = await apiFetch<{ products: Product[] }>('/products', {
+        token,
+      });
+      setAlerts(buildStockAlerts(res.products || []));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
@@ -64,7 +71,7 @@ export default function StockScreen() {
         <Card key={p.id}>
           <Text style={styles.sku}>{p.sku}</Text>
           <Text style={styles.name}>{p.name}</Text>
-          <Muted>Dispo : {p.quantityAvailable}</Muted>
+          <Muted>Dispo : {p.quantity}</Muted>
         </Card>
       ))}
 
@@ -75,7 +82,7 @@ export default function StockScreen() {
           <Text style={styles.sku}>{p.sku}</Text>
           <Text style={styles.name}>{p.name}</Text>
           <Muted>
-            Dispo : {p.quantityAvailable} · seuil {p.lowStockThreshold}
+            Dispo : {p.quantity} · seuil {p.lowStockThreshold}
           </Muted>
         </Card>
       ))}

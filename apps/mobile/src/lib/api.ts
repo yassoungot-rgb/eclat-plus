@@ -1,4 +1,3 @@
-import type { AuthUserDto, LoginResponse, PaymentMethod } from '@eclat-plus/shared';
 import Constants from 'expo-constants';
 import { sessionGet, sessionSet } from './session-store';
 
@@ -11,8 +10,9 @@ const fromExtra =
     '',
   ) || undefined;
 
+/** Live GEST API (Next) — préfixe /api inclus. Surcharge editable à la connexion. */
 export const DEFAULT_API_URL =
-  fromEnv || fromExtra || 'http://192.168.1.20:3001/api/v1';
+  fromEnv || fromExtra || 'https://eclat-plus.apps.grok.bot/api';
 
 let runtimeApiUrl = DEFAULT_API_URL;
 let apiUrlReady: Promise<void> | null = null;
@@ -25,7 +25,12 @@ export function getApiUrl() {
 export const API_URL = DEFAULT_API_URL;
 
 export function normalizeApiUrl(input: string): string {
-  return input.trim().replace(/\/$/, '');
+  let next = input.trim().replace(/\/$/, '');
+  // Accepte l’hôte nu et ajoute /api si besoin
+  if (/^https?:\/\/[^/]+$/i.test(next)) {
+    next = `${next}/api`;
+  }
+  return next;
 }
 
 export async function initApiUrl(): Promise<string> {
@@ -46,7 +51,9 @@ export async function initApiUrl(): Promise<string> {
 export async function setApiUrl(url: string): Promise<string> {
   const next = normalizeApiUrl(url);
   if (!/^https?:\/\//i.test(next)) {
-    throw new Error('URL API invalide (ex. http://192.168.1.20:3001/api/v1)');
+    throw new Error(
+      'URL API invalide (ex. https://eclat-plus.apps.grok.bot/api)',
+    );
   }
   runtimeApiUrl = next;
   await sessionSet(API_URL_KEY, next);
@@ -55,11 +62,12 @@ export async function setApiUrl(url: string): Promise<string> {
 
 async function throwApiError(res: Response): Promise<never> {
   const body = (await res.json().catch(() => null)) as {
+    error?: string;
     message?: string | string[];
   } | null;
   const message = Array.isArray(body?.message)
     ? body.message.join(', ')
-    : body?.message || `Erreur HTTP ${res.status}`;
+    : body?.error || body?.message || `Erreur HTTP ${res.status}`;
   throw new Error(message);
 }
 
@@ -70,9 +78,10 @@ export async function apiFetch<T>(
   await initApiUrl();
   const { token, headers, ...rest } = options;
   const base = getApiUrl();
+  const urlPath = path.startsWith('/') ? path : `/${path}`;
   let res: Response;
   try {
-    res = await fetch(`${base}${path}`, {
+    res = await fetch(`${base}${urlPath}`, {
       ...rest,
       headers: {
         'Content-Type': 'application/json',
@@ -82,13 +91,37 @@ export async function apiFetch<T>(
     });
   } catch {
     throw new Error(
-      `Impossible de joindre l’API (${base}). Vérifiez Wi‑Fi, IP et que l’API tourne.`,
+      `Impossible de joindre l’API (${base}). Vérifiez le réseau / l’URL.`,
     );
   }
   if (!res.ok) await throwApiError(res);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
+
+export async function healthCheck(): Promise<{ ok: boolean; service?: string }> {
+  return apiFetch<{ ok: boolean; service?: string }>('/health');
+}
+
+/* ——— Auth (GEST live) ——— */
+
+export type GestUser = {
+  id: string;
+  name: string;
+  username: string;
+  role: string;
+  livreurId?: string | null;
+};
+
+export type LoginResponse = {
+  token: string;
+  user: GestUser;
+};
+
+export type MeResponse = {
+  user: GestUser;
+  roleAccess: Record<string, string[]>;
+};
 
 export async function loginRequest(
   username: string,
@@ -100,8 +133,8 @@ export async function loginRequest(
   });
 }
 
-export async function fetchMe(token: string): Promise<AuthUserDto> {
-  return apiFetch<AuthUserDto>('/auth/me', { token });
+export async function fetchMe(token: string): Promise<MeResponse> {
+  return apiFetch<MeResponse>('/auth/me', { token });
 }
 
 export async function logoutRequest(token: string): Promise<void> {
@@ -112,49 +145,92 @@ export async function logoutRequest(token: string): Promise<void> {
   }).catch(() => undefined);
 }
 
-export type OrderItem = {
-  id: string;
+/* ——— Domain types (GEST) ——— */
+
+export type SaleItem = {
   productId: string;
   productName: string;
-  sku: string;
   quantity: number;
   unitPrice: number;
-  discount: number;
   lineTotal: number;
 };
 
-export type Order = {
+export type Sale = {
   id: string;
-  number: string;
-  source: string;
-  status: string;
-  paymentStatus: string;
-  customerName: string | null;
-  customerPhone: string | null;
+  items: SaleItem[];
   subtotal: number;
-  discountAmount: number;
+  reduction: number;
   deliveryFee: number;
   total: number;
-  notes: string | null;
-  requiresDelivery: boolean;
-  deliveryAddress: string | null;
-  deliveryCity: string | null;
-  deliveryDistrict: string | null;
+  paymentMethod: string;
+  status: string;
+  withDelivery: boolean;
+  customerName?: string;
+  note?: string;
+  sellerId?: string;
+  sellerName?: string;
   createdAt: string;
-  items: OrderItem[];
+  paidAt?: string;
 };
 
 export type Product = {
   id: string;
-  sku: string;
   name: string;
-  quantityOnHand: number;
-  quantityReserved: number;
-  quantityAvailable: number;
+  brand?: string;
+  category?: string;
+  sku: string;
+  price: number;
+  cost?: number;
+  quantity: number;
   lowStockThreshold: number;
-  isActive: boolean;
-  isLowStock: boolean;
-  isOutOfStock: boolean;
+  unit?: string;
+};
+
+export type DeliveryItem = SaleItem;
+
+export type Delivery = {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  address: string;
+  city: string;
+  items: DeliveryItem[];
+  deliveryFee: number;
+  total: number;
+  status: string;
+  trackingCode: string;
+  carrierId?: string;
+  carrier?: string;
+  saleId?: string;
+  note?: string;
+  paymentConfirmedAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+  deliveredAt?: string;
+  courierCost?: number;
+  extraFees?: number;
+  courierSettlementStatus?: string;
+};
+
+export type FinanceDashboard = {
+  period: { from: string; to: string };
+  revenue: number;
+  purchases: number;
+  expenses: number;
+  collections: number;
+  deliveryFeesBilled: number;
+  deliveryCosts: number;
+  deliveryMargin: number;
+  supplierDebt: number;
+  treasuryBalance: number;
+  cogs: number;
+  grossMargin: number;
+  estimatedResult: number;
+  salesCount: number;
+  unitsSold: number;
+  supplierPaid: number;
+  revenueByMethod: Record<string, number>;
+  expensesByCategory: Array<{ name: string; total: number }>;
 };
 
 export type StockAlerts = {
@@ -163,104 +239,16 @@ export type StockAlerts = {
   counts: { lowStock: number; outOfStock: number };
 };
 
-export type DeliveryPayment = {
-  id: string;
-  deliveryId: string;
-  amount: number;
-  method: PaymentMethod | string;
-  collectedAt: string;
-  remittanceRequestedAt: string | null;
-  remittedAt: string | null;
-  notes: string | null;
-};
-
-export type Delivery = {
-  id: string;
-  orderId: string;
-  trackingCode: string;
-  status: string;
-  address: string;
-  city: string;
-  recipientName: string;
-  recipientPhone: string;
-  deliveryFee: number;
-  notes: string | null;
-  deliveredAt: string | null;
-  failedAt: string | null;
-  returnedAt: string | null;
-  createdAt: string;
-  order?: Order;
-  payments?: DeliveryPayment[];
-};
-
-export type CourierMission = {
-  id: string;
-  deliveryId: string;
-  status: string;
-  assignedAt: string;
-  delivery: Delivery;
-};
-
-export type CourierCollections = {
-  held: DeliveryPayment[];
-  requested: DeliveryPayment[];
-  remitted: DeliveryPayment[];
-  heldAmount: number;
-  requestedAmount: number;
-  remittedAmount: number;
-};
-
-export type DashboardData = {
-  period: { from: string; to: string };
-  ca: { total: number; orderCount: number };
-  encaissements: { total: number };
-  remittances: { total: number };
-  depenses: { total: number };
-  resultat: { encaissementsMoinsDepenses: number };
-  caisse: {
-    businessDate: string;
-    expectedBalance: number;
-    locked: boolean;
-    A: number;
-    B: number;
-    C: number;
-    D: number;
-    E: number;
+export function buildStockAlerts(products: Product[]): StockAlerts {
+  const outOfStock = products.filter((p) => Number(p.quantity) <= 0);
+  const lowStock = products.filter((p) => {
+    const q = Number(p.quantity);
+    const thr = Number(p.lowStockThreshold) || 0;
+    return q > 0 && thr > 0 && q <= thr;
+  });
+  return {
+    outOfStock,
+    lowStock,
+    counts: { outOfStock: outOfStock.length, lowStock: lowStock.length },
   };
-  commandes: { byStatus: Record<string, number>; unpaidOpen: number };
-  livraisons: { active: number };
-  stocks: { lowStock: number; outOfStock: number };
-};
-
-export type FinancePayment = {
-  id: string;
-  amount: number;
-  method: string;
-  paidAt: string;
-  order?: { number: string; total: number } | null;
-};
-
-export type CashStatus = {
-  register: { id: string; name: string };
-  businessDate: string;
-  locked: boolean;
-  closingStatus: string | null;
-  A_openingBalance: number;
-  B_directReceipts: number;
-  C_remittances: number;
-  D_expenses: number;
-  E_expectedBalance: number;
-};
-
-export type ReportMeta = {
-  kinds: Array<{ id: string; label: string; description: string }>;
-  periods: Array<{ id: string; label: string }>;
-};
-
-export type ReportPayload = {
-  type: string;
-  label: string;
-  period: { preset: string; from: string; to: string };
-  generatedAt: string;
-  data: Record<string, unknown>;
-};
+}

@@ -33,11 +33,11 @@ export default function BoutiqueLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ title: 'ECLAT-PLUS' }} />
-      <Stack.Screen name="orders" options={{ title: 'Commandes' }} />
-      <Stack.Screen name="order/[id]" options={{ title: 'Commande' }} />
+      <Stack.Screen name="orders" options={{ title: 'Ventes' }} />
+      <Stack.Screen name="order/[id]" options={{ title: 'Vente' }} />
       <Stack.Screen name="stock" options={{ title: 'Stocks' }} />
       <Stack.Screen name="deliveries" options={{ title: 'Livraisons' }} />
-      <Stack.Screen name="finance" options={{ title: 'Encaissements' }} />
+      <Stack.Screen name="finance" options={{ title: 'Finances' }} />
       <Stack.Screen name="reports" options={{ title: 'Rapports' }} />
     </Stack>
   );

@@ -19,7 +19,7 @@ export default function CourierLayout() {
     return <Redirect href="/login" />;
   }
 
-  if (!isCourier(user) && !user.roles.includes('SUPER_ADMIN')) {
+  if (!isCourier(user) && user.role !== 'superadmin') {
     return <Redirect href="/boutique" />;
   }
 

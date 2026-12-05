@@ -1,79 +1,70 @@
-import type { AuthUserDto } from '@eclat-plus/shared';
+import type { GestUser } from './api';
 
-export function hasAnyRole(user: AuthUserDto | null, roles: string[]): boolean {
+export function isCourier(user: GestUser | null): boolean {
+  return user?.role === 'livreur';
+}
+
+export function isCourierOnly(user: GestUser | null): boolean {
+  return isCourier(user);
+}
+
+export function canReadDashboard(user: GestUser | null): boolean {
   if (!user) return false;
-  return roles.some((r) =>
-    user.roles.includes(r as AuthUserDto['roles'][number]),
+  // Aligné sur canManageFinance live (admin / superadmin / comptable)
+  return ['superadmin', 'admin', 'comptable'].includes(user.role);
+}
+
+export function canReadOrders(user: GestUser | null): boolean {
+  if (!user) return false;
+  return [
+    'superadmin',
+    'admin',
+    'gerant',
+    'vendeur',
+    'caissiere',
+    'comptable',
+  ].includes(user.role);
+}
+
+export function canReadStock(user: GestUser | null): boolean {
+  if (!user) return false;
+  return ['superadmin', 'admin', 'gerant', 'magasinier', 'vendeur'].includes(
+    user.role,
   );
 }
 
-export function isCourier(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, ['DELIVERY']);
-}
-
-/** Livreur sans accès boutique (redirigé vers espace missions). */
-export function isCourierOnly(user: AuthUserDto | null): boolean {
+export function canManageDeliveries(user: GestUser | null): boolean {
   if (!user) return false;
-  return (
-    user.roles.includes('DELIVERY') &&
-    !user.roles.some((r) =>
-      ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SALES_AGENT'].includes(r),
-    )
-  );
+  return [
+    'superadmin',
+    'admin',
+    'gerant',
+    'vendeur',
+    'caissiere',
+    'livreur',
+  ].includes(user.role);
 }
 
-export function canReadDashboard(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'ACCOUNTANT',
-    'SALES_AGENT',
-  ]);
+export function canReadFinance(user: GestUser | null): boolean {
+  if (!user) return false;
+  return ['superadmin', 'admin', 'comptable'].includes(user.role);
 }
 
-export function canReadOrders(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'SALES_AGENT',
-    'STOCK_MANAGER',
-  ]);
-}
-
-export function canReadStock(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'STOCK_MANAGER',
-    'SALES_AGENT',
-  ]);
-}
-
-export function canManageDeliveries(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'SALES_AGENT',
-  ]);
-}
-
-export function canReadFinance(user: AuthUserDto | null): boolean {
-  return hasAnyRole(user, [
-    'SUPER_ADMIN',
-    'ADMIN',
-    'MANAGER',
-    'ACCOUNTANT',
-  ]);
-}
-
-export function canReadReports(user: AuthUserDto | null): boolean {
+export function canReadReports(user: GestUser | null): boolean {
   return canReadFinance(user);
 }
 
-export function canViewDeliveryReports(user: AuthUserDto | null): boolean {
-  return canReadFinance(user);
+export function roleLabel(role: string | undefined): string {
+  if (!role) return '';
+  const map: Record<string, string> = {
+    superadmin: 'Super Admin',
+    admin: 'Admin',
+    gerant: 'Gérant',
+    vendeur: 'Vendeur',
+    magasinier: 'Magasinier',
+    livreur: 'Livreur',
+    comptable: 'Comptable',
+    caissiere: 'Caissière',
+  };
+  return map[role] || role;
 }

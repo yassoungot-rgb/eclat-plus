@@ -25,10 +25,10 @@ export default function DeliveriesScreen() {
   const load = useCallback(async () => {
     if (!token || !allowed) return;
     try {
-      const data = await apiFetch<Delivery[]>('/deliveries?limit=40', {
+      const data = await apiFetch<{ deliveries: Delivery[] }>('/deliveries', {
         token,
       });
-      setItems(data);
+      setItems((data.deliveries || []).slice(0, 40));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
@@ -60,14 +60,12 @@ export default function DeliveriesScreen() {
         <Card key={d.id}>
           <Text style={styles.code}>{d.trackingCode}</Text>
           <Muted>{STATUS_LABELS[d.status] ?? d.status}</Muted>
-          <Text style={styles.name}>{d.recipientName}</Text>
+          <Text style={styles.name}>{d.customerName}</Text>
           <Muted>
             {d.address}
             {d.city ? `, ${d.city}` : ''}
           </Muted>
-          {d.order ? (
-            <Text style={styles.total}>{formatFcfa(d.order.total)}</Text>
-          ) : null}
+          <Text style={styles.total}>{formatFcfa(d.total)}</Text>
         </Card>
       ))}
     </ScreenScroll>
