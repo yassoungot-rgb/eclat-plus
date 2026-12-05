@@ -862,9 +862,10 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
         error: 'Cette livraison est déjà validée et ne peut plus être modifiée.',
       })
     }
-    if (status !== 'livrée') {
+    const livreurAllowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée']
+    if (!livreurAllowed.includes(status)) {
       return res.status(403).json({
-        error: 'Le livreur ne peut valider que le statut « Livré et payé ».',
+        error: 'Le livreur ne peut pas appliquer ce statut.',
       })
     }
   }

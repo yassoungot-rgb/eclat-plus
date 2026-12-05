@@ -22,6 +22,8 @@ import { SuperAdminPasswordModal } from '../components/SuperAdminPasswordModal'
 import type { Delivery } from '../types'
 
 const statuses = Object.keys(DELIVERY_STATUS_LABELS) as DeliveryStatus[]
+/** Livreurs may pick progression statuses; cancel stays management-only. */
+const livreurStatuses = (['en_préparation', 'expédiée', 'en_transit', 'livrée'] as DeliveryStatus[])
 
 export function Deliveries() {
   const { user } = useAuth()
@@ -46,6 +48,7 @@ export function Deliveries() {
     null,
   )
   const [validatingId, setValidatingId] = useState<string | null>(null)
+  const [livreurDraftStatus, setLivreurDraftStatus] = useState<Record<string, DeliveryStatus>>({})
 
   const salesById = useMemo(() => new Map(data.sales.map((s) => [s.id, s])), [data.sales])
 
@@ -59,7 +62,7 @@ export function Deliveries() {
     [myDeliveries, filter],
   )
 
-  /** Open courses the livreur can still validate (one-shot « Livré et payé »). */
+  /** Open courses the livreur can still update (locked after Livré et payé / annulée). */
   const livreurPending = useMemo(
     () =>
       isLivreur
@@ -68,25 +71,46 @@ export function Deliveries() {
     [isLivreur, myDeliveries],
   )
 
+  function draftStatusFor(d: Delivery): DeliveryStatus {
+    return livreurDraftStatus[d.id] || d.status
+  }
+
   async function validateLivreurDelivery(d: Delivery) {
+    const nextStatus = draftStatusFor(d)
+    if (nextStatus === d.status) {
+      flash('Choisissez un nouveau statut avant de valider.')
+      return
+    }
     const sale = d.saleId ? salesById.get(d.saleId) : undefined
+    const label = DELIVERY_STATUS_LABELS[nextStatus]
+    const locksAfter = nextStatus === 'livrée'
     const ok = confirm(
-      `Confirmer « Livré et payé » pour ${d.trackingCode}` +
+      `Confirmer « ${label} » pour ${d.trackingCode}` +
         (sale ? ` (vente ${sale.id})` : '') +
-        ' ?\n\nAprès validation, vous ne pourrez plus modifier ce statut.',
+        ' ?' +
+        (locksAfter
+          ? '\n\nAprès « Livré et payé », vous ne pourrez plus modifier ce statut.'
+          : ''),
     )
     if (!ok) return
     setValidatingId(d.id)
     try {
-      const r = await updateDeliveryStatus(d.id, 'livrée')
+      const r = await updateDeliveryStatus(d.id, nextStatus)
       if (r.ok === false) {
         flash(r.error)
         return
       }
+      setLivreurDraftStatus((prev) => {
+        const copy = { ...prev }
+        delete copy[d.id]
+        return copy
+      })
       flash(
-        r.sale?.status === 'payée'
+        nextStatus === 'livrée' && r.sale?.status === 'payée'
           ? `Livré et payé — vente ${r.sale.id} passée en Payée.`
-          : `Livré et payé — ${d.trackingCode} validé.`,
+          : nextStatus === 'livrée'
+            ? `Livré et payé — ${d.trackingCode} validé (verrouillé).`
+            : `Statut « ${label} » enregistré pour ${d.trackingCode}.`,
       )
     } finally {
       setValidatingId(null)
@@ -124,7 +148,7 @@ export function Deliveries() {
           <h1 className="page-title">Livraisons</h1>
           <p className="page-subtitle">
             {isLivreur
-              ? 'Vos courses — validez une fois « Livré et payé » (choix unique, non modifiable ensuite)'
+              ? 'Vos courses — choisissez le statut puis validez ; « Livré et payé » verrouille ensuite'
               : 'Suivi ECLAT PLUS · « Livré et payé » passe la vente de « en attente » à « Payée »'}
           </p>
         </div>
@@ -141,7 +165,8 @@ export function Deliveries() {
             <h2 className="panel-title">Valider une course</h2>
           </div>
           <p className="muted" style={{ marginTop: 0 }}>
-            Choix unique : <strong>Livré et payé</strong>. Après confirmation, le statut est verrouillé.
+            Sélectionnez un statut, puis validez. Une fois <strong>Livré et payé</strong>, le choix est
+            verrouillé.
           </p>
           {livreurPending.length === 0 ? (
             <p className="empty">Aucune course en attente de validation.</p>
@@ -149,6 +174,7 @@ export function Deliveries() {
             <div className="livreur-validate-list">
               {livreurPending.map((d) => {
                 const sale = d.saleId ? salesById.get(d.saleId) : undefined
+                const draft = draftStatusFor(d)
                 return (
                   <div key={d.id} className="livreur-validate-row">
                     <div>
@@ -164,14 +190,28 @@ export function Deliveries() {
                     <div className="livreur-validate-actions">
                       <label className="field" style={{ margin: 0, minWidth: '11rem' }}>
                         <span className="muted" style={{ fontSize: '0.75rem' }}>Statut</span>
-                        <select className="status-select" value="livrée" disabled>
-                          <option value="livrée">{DELIVERY_STATUS_LABELS.livrée}</option>
+                        <select
+                          className="status-select"
+                          value={draft}
+                          disabled={validatingId === d.id}
+                          onChange={(e) =>
+                            setLivreurDraftStatus((prev) => ({
+                              ...prev,
+                              [d.id]: e.target.value as DeliveryStatus,
+                            }))
+                          }
+                        >
+                          {livreurStatuses.map((s) => (
+                            <option key={s} value={s}>
+                              {DELIVERY_STATUS_LABELS[s]}
+                            </option>
+                          ))}
                         </select>
                       </label>
                       <button
                         type="button"
                         className="btn btn-primary"
-                        disabled={validatingId === d.id}
+                        disabled={validatingId === d.id || draft === d.status}
                         onClick={() => void validateLivreurDelivery(d)}
                       >
                         {validatingId === d.id ? 'Validation…' : 'Valider'}

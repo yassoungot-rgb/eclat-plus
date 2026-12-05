@@ -1289,16 +1289,17 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         if (!allowed.includes(status)) return respond(400, { error: 'Statut invalide.' })
 
         const previousStatus = String(delivery.status || '')
-        // Livreurs: one-shot validation only — « Livré et payé », then locked.
+        // Livreurs may progress status until « Livré et payé » (or cancelled) — then locked.
         if (authed.role === 'livreur') {
           if (previousStatus === 'livrée' || previousStatus === 'annulée') {
             return respond(403, {
               error: 'Cette livraison est déjà validée et ne peut plus être modifiée.',
             })
           }
-          if (status !== 'livrée') {
+          const livreurAllowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée']
+          if (!livreurAllowed.includes(status)) {
             return respond(403, {
-              error: 'Le livreur ne peut valider que le statut « Livré et payé ».',
+              error: 'Le livreur ne peut pas appliquer ce statut.',
             })
           }
         }
