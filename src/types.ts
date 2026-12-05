@@ -1,6 +1,12 @@
 export type ProductCategory = 'soins' | 'maquillage' | 'parfum' | 'cheveux' | 'corps' | 'autre'
 export type SaleStatus = 'en_attente' | 'payée' | 'annulée'
-export type DeliveryStatus = 'en_préparation' | 'expédiée' | 'en_transit' | 'livrée' | 'annulée'
+export type DeliveryStatus =
+  | 'en_préparation'
+  | 'expédiée'
+  | 'en_transit'
+  | 'livrée'
+  | 'non_livrée'
+  | 'annulée'
 export type PaymentMethod =
   | 'espèces'
   | 'mobile_money'
@@ -136,6 +142,7 @@ export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
   expédiée: 'Expédiée',
   en_transit: 'En transit',
   livrée: 'Livré et payé',
+  non_livrée: 'Non livré',
   annulée: 'Annulée',
 }
 

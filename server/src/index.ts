@@ -782,6 +782,203 @@ app.post('/api/sales', auth, requireModule('/ventes'), (req, res) => {
   res.json({ sale })
 })
 
+app.patch('/api/sales/:id', auth, requireRoles('admin'), requireModule('/ventes'), (req, res) => {
+  const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(req.params.id) as
+    | Record<string, unknown>
+    | undefined
+  if (!sale) return res.status(404).json({ error: 'Vente introuvable.' })
+  if (String(sale.status) === 'annulée') {
+    return res.status(400).json({ error: 'Impossible de modifier une vente annulée.' })
+  }
+
+  const body = req.body || {}
+  const itemsInput = Array.isArray(body.items) ? body.items : []
+  if (!itemsInput.length) return res.status(400).json({ error: 'Ajoutez au moins un article.' })
+
+  const oldItems = JSON.parse(String(sale.items_json)) as { productId: string; quantity: number }[]
+  const oldQtyByProduct = new Map<string, number>()
+  for (const item of oldItems) {
+    oldQtyByProduct.set(item.productId, (oldQtyByProduct.get(item.productId) || 0) + item.quantity)
+  }
+
+  const saleItems: {
+    productId: string
+    productName: string
+    quantity: number
+    unitPrice: number
+    lineTotal: number
+  }[] = []
+  let subtotal = 0
+  const newQtyByProduct = new Map<string, number>()
+
+  for (const line of itemsInput) {
+    const product = db.prepare('SELECT * FROM products WHERE id = ?').get(line.productId) as
+      | Record<string, unknown>
+      | undefined
+    if (!product) return res.status(400).json({ error: 'Produit introuvable.' })
+    const qty = Number(line.quantity) || 0
+    if (qty <= 0) return res.status(400).json({ error: 'Quantité invalide.' })
+    const productId = String(product.id)
+    newQtyByProduct.set(productId, (newQtyByProduct.get(productId) || 0) + qty)
+    const unitPrice = Number(product.price)
+    const lineTotal = unitPrice * qty
+    subtotal += lineTotal
+    saleItems.push({
+      productId,
+      productName: String(product.name),
+      quantity: qty,
+      unitPrice,
+      lineTotal,
+    })
+  }
+
+  for (const [productId, newQty] of newQtyByProduct) {
+    const product = db.prepare('SELECT * FROM products WHERE id = ?').get(productId) as
+      | Record<string, unknown>
+      | undefined
+    if (!product) return res.status(400).json({ error: 'Produit introuvable.' })
+    const available = Number(product.quantity) + (oldQtyByProduct.get(productId) || 0)
+    if (newQty > available) {
+      return res.status(400).json({ error: `Stock insuffisant pour ${product.name}.` })
+    }
+  }
+
+  const reduction = Math.max(0, Math.round(Number(body.reduction) || 0))
+  if (reduction > subtotal) {
+    return res.status(400).json({ error: 'La réduction ne peut pas dépasser le total des articles.' })
+  }
+
+  const withDelivery = Boolean(sale.with_delivery)
+  let deliveryFee = Math.max(0, Math.round(Number(sale.delivery_fee) || 0))
+  const deliveryPatch = body.delivery as Record<string, unknown> | undefined
+  if (withDelivery && body.deliveryFee !== undefined) {
+    deliveryFee = Math.max(0, Math.round(Number(body.deliveryFee) || 0))
+  }
+
+  let carrierId: string | undefined
+  let carrierName: string | undefined
+  if (withDelivery && deliveryPatch?.carrierId) {
+    const livreur = db
+      .prepare('SELECT * FROM livreurs WHERE id = ? AND active = 1')
+      .get(deliveryPatch.carrierId) as Record<string, unknown> | undefined
+    if (!livreur) return res.status(400).json({ error: 'Livreur invalide ou inactif.' })
+    carrierId = String(livreur.id)
+    carrierName = String(livreur.name)
+  }
+
+  if (withDelivery && deliveryPatch) {
+    const phone = String(deliveryPatch.customerPhone || '').trim()
+    if (!phone) return res.status(400).json({ error: 'Téléphone de livraison requis.' })
+    if (!String(deliveryPatch.address || '').trim()) {
+      return res.status(400).json({ error: 'Adresse de livraison requise.' })
+    }
+    if (!String(deliveryPatch.city || '').trim()) {
+      return res.status(400).json({ error: 'Ville de livraison requise.' })
+    }
+  }
+
+  const total = Math.max(0, subtotal - reduction) + (withDelivery ? deliveryFee : 0)
+  const customerName =
+    typeof body.customerName === 'string' ? body.customerName.trim() || null : null
+  const note = typeof body.note === 'string' ? body.note.trim() || null : null
+  const paymentMethod =
+    typeof body.paymentMethod === 'string' && body.paymentMethod
+      ? body.paymentMethod
+      : String(sale.payment_method || 'espèces')
+  const t = now()
+  const productIds = new Set([...oldQtyByProduct.keys(), ...newQtyByProduct.keys()])
+
+  const tx = db.transaction(() => {
+    for (const productId of productIds) {
+      const oldQty = oldQtyByProduct.get(productId) || 0
+      const newQty = newQtyByProduct.get(productId) || 0
+      const delta = newQty - oldQty
+      if (delta === 0) continue
+      const product = db.prepare('SELECT * FROM products WHERE id = ?').get(productId) as
+        | Record<string, unknown>
+        | undefined
+      if (!product) continue
+      const prev = Number(product.quantity)
+      const nextQty = prev - delta
+      db.prepare('UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?').run(nextQty, t, productId)
+      db.prepare(
+        `INSERT INTO movements (id, product_id, type, quantity, previous_quantity, new_quantity, note, related_sale_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        newId('mov'),
+        productId,
+        delta > 0 ? 'vente' : 'entrée',
+        Math.abs(delta),
+        prev,
+        nextQty,
+        `Modification vente ${sale.id}`,
+        sale.id,
+        t,
+      )
+    }
+
+    db.prepare(
+      `UPDATE sales SET items_json=?, subtotal=?, reduction=?, delivery_fee=?, total=?,
+        payment_method=?, customer_name=?, note=? WHERE id=?`,
+    ).run(
+      JSON.stringify(saleItems),
+      subtotal,
+      reduction,
+      withDelivery ? deliveryFee : Number(sale.delivery_fee) || 0,
+      total,
+      paymentMethod,
+      customerName,
+      note,
+      sale.id,
+    )
+
+    const linkedDelivery = db
+      .prepare(
+        `SELECT * FROM deliveries WHERE sale_id = ? AND status != 'annulée' ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(sale.id) as Record<string, unknown> | undefined
+    if (linkedDelivery) {
+      const nextPhone = deliveryPatch
+        ? String(deliveryPatch.customerPhone || '').trim()
+        : String(linkedDelivery.customer_phone || '')
+      const nextAddress = deliveryPatch
+        ? String(deliveryPatch.address || '').trim()
+        : String(linkedDelivery.address || '')
+      const nextCity = deliveryPatch
+        ? String(deliveryPatch.city || '').trim()
+        : String(linkedDelivery.city || '')
+      db.prepare(
+        `UPDATE deliveries SET customer_name=?, customer_phone=?, address=?, city=?,
+          items_json=?, delivery_fee=?, total=?,
+          carrier_id=COALESCE(?, carrier_id), carrier=COALESCE(?, carrier),
+          updated_at=?
+         WHERE id=?`,
+      ).run(
+        customerName || String(linkedDelivery.customer_name || 'Client'),
+        nextPhone,
+        nextAddress,
+        nextCity,
+        JSON.stringify(saleItems),
+        deliveryFee,
+        total,
+        carrierId || null,
+        carrierName || null,
+        t,
+        linkedDelivery.id,
+      )
+    }
+  })
+  tx()
+
+  const updated = mapSale(db.prepare('SELECT * FROM sales WHERE id = ?').get(sale.id) as Record<string, unknown>)
+  const deliveryRow = db
+    .prepare(
+      `SELECT * FROM deliveries WHERE sale_id = ? AND status != 'annulée' ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(sale.id) as Record<string, unknown> | undefined
+  res.json({ sale: updated, delivery: deliveryRow ? mapDelivery(deliveryRow) : undefined })
+})
+
 app.post('/api/sales/:id/cancel', auth, requireRoles('superadmin'), (req, res) => {
   const user = reqUser(req)
   const account = db.prepare('SELECT password FROM users WHERE id = ?').get(user.id) as
@@ -852,17 +1049,17 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
   }
 
   const status = String(req.body?.status || '')
-  const allowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée', 'annulée']
+  const allowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée', 'non_livrée', 'annulée']
   if (!allowed.includes(status)) return res.status(400).json({ error: 'Statut invalide.' })
 
   const previousStatus = String(delivery.status || '')
   if (user.role === 'livreur') {
-    if (previousStatus === 'livrée' || previousStatus === 'annulée') {
+    if (previousStatus === 'livrée' || previousStatus === 'non_livrée' || previousStatus === 'annulée') {
       return res.status(403).json({
         error: 'Cette livraison est déjà validée et ne peut plus être modifiée.',
       })
     }
-    const livreurAllowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée']
+    const livreurAllowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée', 'non_livrée']
     if (!livreurAllowed.includes(status)) {
       return res.status(403).json({
         error: 'Le livreur ne peut pas appliquer ce statut.',

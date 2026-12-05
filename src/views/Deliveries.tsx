@@ -23,7 +23,13 @@ import type { Delivery } from '../types'
 
 const statuses = Object.keys(DELIVERY_STATUS_LABELS) as DeliveryStatus[]
 /** Livreurs may pick progression statuses; cancel stays management-only. */
-const livreurStatuses = (['en_préparation', 'expédiée', 'en_transit', 'livrée'] as DeliveryStatus[])
+const livreurStatuses = ([
+  'en_préparation',
+  'expédiée',
+  'en_transit',
+  'livrée',
+  'non_livrée',
+] as DeliveryStatus[])
 
 export function Deliveries() {
   const { user } = useAuth()
@@ -62,11 +68,13 @@ export function Deliveries() {
     [myDeliveries, filter],
   )
 
-  /** Open courses the livreur can still update (locked after Livré et payé / annulée). */
+  /** Open courses the livreur can still update (locked after final statuses). */
   const livreurPending = useMemo(
     () =>
       isLivreur
-        ? myDeliveries.filter((d) => d.status !== 'livrée' && d.status !== 'annulée')
+        ? myDeliveries.filter(
+            (d) => d.status !== 'livrée' && d.status !== 'non_livrée' && d.status !== 'annulée',
+          )
         : [],
     [isLivreur, myDeliveries],
   )
@@ -83,13 +91,13 @@ export function Deliveries() {
     }
     const sale = d.saleId ? salesById.get(d.saleId) : undefined
     const label = DELIVERY_STATUS_LABELS[nextStatus]
-    const locksAfter = nextStatus === 'livrée'
+    const locksAfter = nextStatus === 'livrée' || nextStatus === 'non_livrée'
     const ok = confirm(
       `Confirmer « ${label} » pour ${d.trackingCode}` +
         (sale ? ` (vente ${sale.id})` : '') +
         ' ?' +
         (locksAfter
-          ? '\n\nAprès « Livré et payé », vous ne pourrez plus modifier ce statut.'
+          ? `\n\nAprès « ${label} », vous ne pourrez plus modifier ce statut.`
           : ''),
     )
     if (!ok) return
@@ -110,7 +118,9 @@ export function Deliveries() {
           ? `Livré et payé — vente ${r.sale.id} passée en Payée.`
           : nextStatus === 'livrée'
             ? `Livré et payé — ${d.trackingCode} validé (verrouillé).`
-            : `Statut « ${label} » enregistré pour ${d.trackingCode}.`,
+            : nextStatus === 'non_livrée'
+              ? `Non livré — ${d.trackingCode} validé (verrouillé).`
+              : `Statut « ${label} » enregistré pour ${d.trackingCode}.`,
       )
     } finally {
       setValidatingId(null)
@@ -148,7 +158,7 @@ export function Deliveries() {
           <h1 className="page-title">Livraisons</h1>
           <p className="page-subtitle">
             {isLivreur
-              ? 'Vos courses — choisissez le statut puis validez ; « Livré et payé » verrouille ensuite'
+              ? 'Vos courses — choisissez le statut puis validez ; « Livré et payé » ou « Non livré » verrouille ensuite'
               : 'Suivi ECLAT PLUS · « Livré et payé » passe la vente de « en attente » à « Payée »'}
           </p>
         </div>
@@ -165,8 +175,8 @@ export function Deliveries() {
             <h2 className="panel-title">Valider une course</h2>
           </div>
           <p className="muted" style={{ marginTop: 0 }}>
-            Sélectionnez un statut, puis validez. Une fois <strong>Livré et payé</strong>, le choix est
-            verrouillé.
+            Sélectionnez un statut, puis validez. Une fois <strong>Livré et payé</strong> ou{' '}
+            <strong>Non livré</strong>, le choix est verrouillé.
           </p>
           {livreurPending.length === 0 ? (
             <p className="empty">Aucune course en attente de validation.</p>
@@ -255,15 +265,25 @@ export function Deliveries() {
                 filtered.map((d) => {
                   const sale = d.saleId ? salesById.get(d.saleId) : undefined
                   const locked = d.status === 'annulée' || sale?.status === 'annulée'
-                  const awaiting = sale?.status === 'en_attente' && d.status !== 'annulée'
+                  const awaiting =
+                    sale?.status === 'en_attente' &&
+                    d.status !== 'annulée' &&
+                    d.status !== 'non_livrée'
                   const statusLockedForUser = d.status === 'annulée' && !isSuperAdmin
                   const livreurLocked =
-                    isLivreur && (d.status === 'livrée' || d.status === 'annulée')
+                    isLivreur &&
+                    (d.status === 'livrée' || d.status === 'non_livrée' || d.status === 'annulée')
                   return (
                     <tr
                       key={d.id}
                       className={
-                        locked ? 'row-cancelled' : awaiting ? 'row-pending' : undefined
+                        locked
+                          ? 'row-cancelled'
+                          : d.status === 'non_livrée'
+                            ? 'row-cancelled'
+                            : awaiting
+                              ? 'row-pending'
+                              : undefined
                       }
                     >
                       <td>
@@ -325,7 +345,7 @@ export function Deliveries() {
                         ) : (
                           <span
                             className={`badge ${
-                              locked || d.status === 'annulée'
+                              locked || d.status === 'annulée' || d.status === 'non_livrée'
                                 ? 'badge-danger'
                                 : d.status === 'livrée'
                                   ? 'badge-ok'
