@@ -44,11 +44,15 @@ interface BoutiqueStore {
       deliveryFee?: number
     }
   }) => Promise<{ ok: true; sale: Sale } | { ok: false; error: string }>
-  cancelSale: (saleId: string) => Promise<{ ok: true; sale: Sale } | { ok: false; error: string }>
+  cancelSale: (
+    saleId: string,
+    password: string,
+  ) => Promise<{ ok: true; sale: Sale } | { ok: false; error: string }>
   updateDeliveryStatus: (
     id: string,
     status: DeliveryStatus,
-  ) => Promise<{ ok: true; delivery: Delivery } | { ok: false; error: string }>
+    password?: string,
+  ) => Promise<{ ok: true; delivery: Delivery; sale?: Sale } | { ok: false; error: string }>
   confirmDeliveryPayment: (
     id: string,
   ) => Promise<{ ok: true; delivery: Delivery } | { ok: false; error: string }>
@@ -148,23 +152,26 @@ export function BoutiqueProvider({ children }: { children: ReactNode }) {
           return { ok: false as const, error: e instanceof Error ? e.message : 'Erreur.' }
         }
       },
-      cancelSale: async (saleId) => {
+      cancelSale: async (saleId, password) => {
         try {
-          const res = await api<{ sale: Sale }>(`/api/sales/${saleId}/cancel`, { method: 'POST' })
+          const res = await api<{ sale: Sale }>(`/api/sales/${saleId}/cancel`, {
+            method: 'POST',
+            json: { password },
+          })
           await refresh()
           return { ok: true as const, sale: res.sale }
         } catch (e) {
           return { ok: false as const, error: e instanceof Error ? e.message : 'Erreur.' }
         }
       },
-      updateDeliveryStatus: async (id, status) => {
+      updateDeliveryStatus: async (id, status, password) => {
         try {
-          const res = await api<{ delivery: Delivery }>(`/api/deliveries/${id}/status`, {
+          const res = await api<{ delivery: Delivery; sale?: Sale }>(`/api/deliveries/${id}/status`, {
             method: 'PATCH',
-            json: { status },
+            json: { status, ...(password ? { password } : {}) },
           })
           await refresh()
-          return { ok: true as const, delivery: res.delivery }
+          return { ok: true as const, delivery: res.delivery, sale: res.sale }
         } catch (e) {
           return { ok: false as const, error: e instanceof Error ? e.message : 'Erreur.' }
         }

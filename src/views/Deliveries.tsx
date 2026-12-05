@@ -18,6 +18,8 @@ import {
 } from '../types'
 import { Toast } from '../components/Toast'
 import { Modal } from '../components/Modal'
+import { SuperAdminPasswordModal } from '../components/SuperAdminPasswordModal'
+import type { Delivery } from '../types'
 
 const statuses = Object.keys(DELIVERY_STATUS_LABELS) as DeliveryStatus[]
 
@@ -26,6 +28,7 @@ export function Deliveries() {
   const { data, addDelivery, updateDeliveryStatus, confirmDeliveryPayment, activeLivreurs } =
     useBoutique()
   const isLivreur = user?.role === 'livreur'
+  const isSuperAdmin = user?.role === 'superadmin'
   const canEditStatus =
     user?.role === 'livreur' || user?.role === 'admin' || user?.role === 'superadmin'
   const canConfirmPayment = canEditStatus
@@ -39,6 +42,9 @@ export function Deliveries() {
   const [carrierId, setCarrierId] = useState('')
   const [note, setNote] = useState('')
   const [lines, setLines] = useState([{ productId: '', quantity: 1 }])
+  const [unlockTarget, setUnlockTarget] = useState<{ delivery: Delivery; status: DeliveryStatus } | null>(
+    null,
+  )
 
   const salesById = useMemo(() => new Map(data.sales.map((s) => [s.id, s])), [data.sales])
 
@@ -123,9 +129,16 @@ export function Deliveries() {
               ) : (
                 filtered.map((d) => {
                   const sale = d.saleId ? salesById.get(d.saleId) : undefined
+                  const locked = d.status === 'annulée' || sale?.status === 'annulée'
                   const awaiting = sale?.status === 'en_attente' && d.status !== 'annulée'
+                  const statusLockedForUser = d.status === 'annulée' && !isSuperAdmin
                   return (
-                    <tr key={d.id} className={awaiting ? 'row-pending' : undefined}>
+                    <tr
+                      key={d.id}
+                      className={
+                        locked ? 'row-cancelled' : awaiting ? 'row-pending' : undefined
+                      }
+                    >
                       <td>
                         <div className="strong">{d.trackingCode}</div>
                         <div className="muted" style={{ fontSize: '0.8rem' }}>
@@ -140,18 +153,38 @@ export function Deliveries() {
                       </td>
                       <td className="strong">{formatMoney(d.total)}</td>
                       <td>
-                        {canEditStatus ? (
+                        {canEditStatus && !statusLockedForUser ? (
                           <select
                             className="status-select"
                             value={d.status}
                             onChange={async (e) => {
                               const status = e.target.value as DeliveryStatus
+                              if (status === d.status) return
+                              if (d.status === 'annulée' && status !== 'annulée') {
+                                setUnlockTarget({ delivery: d, status })
+                                return
+                              }
+                              if (status === 'annulée') {
+                                if (
+                                  !confirm(
+                                    'Annuler cette livraison ? La vente liée passera en rouge et sera verrouillée.',
+                                  )
+                                ) {
+                                  e.target.value = d.status
+                                  return
+                                }
+                              }
                               const r = await updateDeliveryStatus(d.id, status)
                               if (r.ok === false) {
+                                e.target.value = d.status
                                 flash(r.error)
                                 return
                               }
-                              flash('Statut mis à jour.')
+                              flash(
+                                status === 'annulée' && r.sale
+                                  ? `Livraison annulée — vente ${r.sale.id} verrouillée.`
+                                  : 'Statut mis à jour.',
+                              )
                             }}
                           >
                             {statuses.map((s) => (
@@ -161,7 +194,10 @@ export function Deliveries() {
                             ))}
                           </select>
                         ) : (
-                          <span className="badge badge-info">{DELIVERY_STATUS_LABELS[d.status]}</span>
+                          <span className={`badge ${locked ? 'badge-danger' : 'badge-info'}`}>
+                            {DELIVERY_STATUS_LABELS[d.status]}
+                            {statusLockedForUser ? ' · verrouillée' : ''}
+                          </span>
                         )}
                       </td>
                       <td>
@@ -254,6 +290,24 @@ export function Deliveries() {
             </div>
           </form>
         </Modal>
+      )}
+      {unlockTarget && (
+        <SuperAdminPasswordModal
+          title="Déverrouiller la livraison"
+          message="Cette livraison (et sa vente) est annulée. Confirmez avec votre mot de passe Super Admin pour modifier le statut."
+          confirmLabel="Déverrouiller"
+          onCancel={() => setUnlockTarget(null)}
+          onConfirm={async (password) => {
+            const r = await updateDeliveryStatus(
+              unlockTarget.delivery.id,
+              unlockTarget.status,
+              password,
+            )
+            if (!r.ok) throw new Error(r.error)
+            flash('Statut mis à jour.')
+            setUnlockTarget(null)
+          }}
+        />
       )}
       <Toast message={toast} />
     </>

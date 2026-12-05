@@ -17,6 +17,7 @@ import {
   type Sale,
 } from '../types'
 import { SaleReceipt } from '../components/SaleReceipt'
+import { SuperAdminPasswordModal } from '../components/SuperAdminPasswordModal'
 import { Toast } from '../components/Toast'
 
 export function Sales() {
@@ -37,6 +38,7 @@ export function Sales() {
   const [toast, setToast] = useState<string | null>(null)
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null)
   const [saleQuery, setSaleQuery] = useState('')
+  const [cancelTarget, setCancelTarget] = useState<Sale | null>(null)
 
   const previewSubtotal = lines.reduce((sum, line) => {
     const p = data.products.find((x) => x.id === line.productId)
@@ -286,14 +288,15 @@ export function Sales() {
                         <button
                           type="button"
                           className="btn btn-danger btn-sm"
-                          onClick={async () => {
-                            if (!confirm(`Annuler ${s.id} ?`)) return
-                            const r = await cancelSale(s.id)
-                            flash(r.ok ? `Vente ${s.id} annulée.` : ('error' in r ? r.error : 'Erreur'))
-                          }}
+                          onClick={() => setCancelTarget(s)}
                         >
                           <Ban size={14} /> Annuler
                         </button>
+                      )}
+                      {s.status === 'annulée' && (
+                        <span className="muted" style={{ fontSize: '0.75rem' }}>
+                          Verrouillée
+                        </span>
                       )}
                     </div>
                   </td>
@@ -305,6 +308,20 @@ export function Sales() {
       </section>
 
       {receiptSale && <SaleReceipt sale={receiptSale} onClose={() => setReceiptSale(null)} />}
+      {cancelTarget && (
+        <SuperAdminPasswordModal
+          title={`Annuler ${cancelTarget.id}`}
+          message="Cette vente sera verrouillée (ligne rouge). Confirmez avec votre mot de passe Super Admin."
+          confirmLabel="Annuler la vente"
+          onCancel={() => setCancelTarget(null)}
+          onConfirm={async (password) => {
+            const r = await cancelSale(cancelTarget.id, password)
+            if (!r.ok) throw new Error(r.error)
+            flash(`Vente ${cancelTarget.id} annulée et verrouillée.`)
+            setCancelTarget(null)
+          }}
+        />
+      )}
       <Toast message={toast} />
     </>
   )

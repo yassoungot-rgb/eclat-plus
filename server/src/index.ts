@@ -733,6 +733,12 @@ app.post('/api/sales', auth, requireModule('/ventes'), (req, res) => {
 
 app.post('/api/sales/:id/cancel', auth, requireRoles('superadmin'), (req, res) => {
   const user = reqUser(req)
+  const account = db.prepare('SELECT password FROM users WHERE id = ?').get(user.id) as
+    | { password: string }
+    | undefined
+  if (!account || !verifyPassword(String(req.body?.password || ''), String(account.password || ''))) {
+    return res.status(403).json({ error: 'Mot de passe Super Admin incorrect.' })
+  }
   const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined
@@ -798,16 +804,111 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
   const allowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée', 'annulée']
   if (!allowed.includes(status)) return res.status(400).json({ error: 'Statut invalide.' })
 
+  const previousStatus = String(delivery.status || '')
+  if (previousStatus === 'annulée' && status !== 'annulée') {
+    if (user.role !== 'superadmin') {
+      return res.status(403).json({
+        error: 'Seule la direction (Super Admin) peut modifier une livraison annulée.',
+      })
+    }
+    const account = db.prepare('SELECT password FROM users WHERE id = ?').get(user.id) as
+      | { password: string }
+      | undefined
+    if (!account || !verifyPassword(String(req.body?.password || ''), String(account.password || ''))) {
+      return res.status(403).json({ error: 'Mot de passe Super Admin incorrect.' })
+    }
+  }
+
   const t = now()
-  // Status alone never marks a sale as paid — use confirm-payment.
-  db.prepare(
-    `UPDATE deliveries SET status=?, updated_at=?, delivered_at=CASE WHEN ?='livrée' THEN ? ELSE delivered_at END WHERE id=?`,
-  ).run(status, t, status, t, delivery.id)
+  let cancelledSaleId: string | undefined
+  const tx = db.transaction(() => {
+    db.prepare(
+      `UPDATE deliveries SET status=?, updated_at=?, delivered_at=CASE WHEN ?='livrée' THEN ? ELSE delivered_at END WHERE id=?`,
+    ).run(status, t, status, t, delivery.id)
+
+    if (status === 'annulée' && previousStatus !== 'annulée') {
+      const saleId = delivery.sale_id ? String(delivery.sale_id) : ''
+      if (saleId) {
+        const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(saleId) as
+          | Record<string, unknown>
+          | undefined
+        if (sale && String(sale.status) !== 'annulée') {
+          const items = JSON.parse(String(sale.items_json)) as { productId: string; quantity: number }[]
+          for (const item of items) {
+            const product = db.prepare('SELECT * FROM products WHERE id = ?').get(item.productId) as
+              | Record<string, unknown>
+              | undefined
+            if (!product) continue
+            const prev = Number(product.quantity)
+            const nextQty = prev + item.quantity
+            db.prepare('UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?').run(
+              nextQty,
+              t,
+              item.productId,
+            )
+            db.prepare(
+              `INSERT INTO movements (id, product_id, type, quantity, previous_quantity, new_quantity, note, related_sale_id, created_at)
+               VALUES (?, ?, 'entrée', ?, ?, ?, ?, ?, ?)`,
+            ).run(
+              newId('mov'),
+              item.productId,
+              item.quantity,
+              prev,
+              nextQty,
+              `Annulation livraison → vente ${sale.id}`,
+              sale.id,
+              t,
+            )
+          }
+          db.prepare(
+            `UPDATE sales SET status='annulée', cancelled_at=?, cancelled_by_id=?, cancelled_by_name=? WHERE id=?`,
+          ).run(t, user.id, user.name, sale.id)
+          cancelledSaleId = String(sale.id)
+        }
+      } else {
+        const items = JSON.parse(String(delivery.items_json || '[]')) as {
+          productId?: string
+          quantity?: number
+        }[]
+        for (const item of items) {
+          if (!item.productId || !item.quantity) continue
+          const product = db.prepare('SELECT * FROM products WHERE id = ?').get(item.productId) as
+            | Record<string, unknown>
+            | undefined
+          if (!product) continue
+          const prev = Number(product.quantity)
+          const nextQty = prev + Number(item.quantity)
+          db.prepare('UPDATE products SET quantity = ?, updated_at = ? WHERE id = ?').run(
+            nextQty,
+            t,
+            item.productId,
+          )
+          db.prepare(
+            `INSERT INTO movements (id, product_id, type, quantity, previous_quantity, new_quantity, note, related_delivery_id, created_at)
+             VALUES (?, ?, 'entrée', ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            newId('mov'),
+            item.productId,
+            item.quantity,
+            prev,
+            nextQty,
+            `Annulation livraison ${delivery.tracking_code || delivery.id}`,
+            delivery.id,
+            t,
+          )
+        }
+      }
+    }
+  })
+  tx()
 
   res.json({
     delivery: mapDelivery(
       db.prepare('SELECT * FROM deliveries WHERE id = ?').get(delivery.id) as Record<string, unknown>,
     ),
+    sale: cancelledSaleId
+      ? mapSale(db.prepare('SELECT * FROM sales WHERE id = ?').get(cancelledSaleId) as Record<string, unknown>)
+      : undefined,
   })
 })
 

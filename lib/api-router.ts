@@ -1106,10 +1106,15 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const params = matchPath(pathname, '/api/sales/:id/cancel')
       if (params && method === 'POST') {
         const denied = requireRoles(authed, 'superadmin')
-        // requireRoles allows superadmin always — but original uses requireRoles('superadmin') which
-        // means only superadmin (since superadmin always passes). Wait: requireRoles(...roles) passes if
-        // user.role === 'superadmin' OR roles.includes(user.role). So requireRoles('superadmin') is superadmin only.
         if (denied) return withCors(denied, origin, requestUrl)
+        const body = (await readJsonBody(request)) as Record<string, unknown>
+        const password = String(body?.password || '')
+        const account = await sqlOne<{ password: string }>('SELECT password FROM users WHERE id = $1', [
+          authed.id,
+        ])
+        if (!account || !verifyPassword(password, String(account.password || ''))) {
+          return respond(403, { error: 'Mot de passe Super Admin incorrect.' })
+        }
         const sale = await sqlOne<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [params.id])
         if (!sale) return respond(404, { error: 'Vente introuvable.' })
         if (sale.status === 'annulée') return respond(400, { error: 'Cette vente est déjà annulée.' })
@@ -1237,17 +1242,126 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         const allowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée', 'annulée']
         if (!allowed.includes(status)) return respond(400, { error: 'Statut invalide.' })
 
+        const previousStatus = String(delivery.status || '')
+        // Unlocking a cancelled delivery requires Super Admin password.
+        if (previousStatus === 'annulée' && status !== 'annulée') {
+          if (authed.role !== 'superadmin') {
+            return respond(403, {
+              error: 'Seule la direction (Super Admin) peut modifier une livraison annulée.',
+            })
+          }
+          const account = await sqlOne<{ password: string }>('SELECT password FROM users WHERE id = $1', [
+            authed.id,
+          ])
+          if (!account || !verifyPassword(String(body?.password || ''), String(account.password || ''))) {
+            return respond(403, { error: 'Mot de passe Super Admin incorrect.' })
+          }
+        }
+
         const t = now()
-        // Status alone never marks a sale as paid — COD confirmation is a separate action.
-        await sql(
-          `UPDATE deliveries SET status=$1, updated_at=$2, delivered_at=CASE WHEN $3='livrée' THEN $4 ELSE delivered_at END WHERE id=$5`,
-          [status, t, status, t, delivery.id],
-        )
+        let cancelledSaleId: string | undefined
+        await withTransaction(async (q) => {
+          // Status alone never marks a sale as paid — COD confirmation is a separate action.
+          await q(
+            `UPDATE deliveries SET status=$1, updated_at=$2, delivered_at=CASE WHEN $3='livrée' THEN $4 ELSE delivered_at END WHERE id=$5`,
+            [status, t, status, t, delivery.id],
+          )
+
+          // Livreur/admin cancel → linked sale becomes annulée (red/locked) and stock is restored.
+          if (status === 'annulée' && previousStatus !== 'annulée') {
+            const saleId = delivery.sale_id ? String(delivery.sale_id) : ''
+            if (saleId) {
+              const saleRows = await q<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [saleId])
+              const sale = saleRows[0]
+              if (sale && String(sale.status) !== 'annulée') {
+                const items = JSON.parse(String(sale.items_json)) as {
+                  productId: string
+                  quantity: number
+                }[]
+                for (const item of items) {
+                  const productRows = await q<Record<string, unknown>>('SELECT * FROM products WHERE id = $1', [
+                    item.productId,
+                  ])
+                  const product = productRows[0]
+                  if (!product) continue
+                  const prev = Number(product.quantity)
+                  const nextQty = prev + item.quantity
+                  await q('UPDATE products SET quantity = $1, updated_at = $2 WHERE id = $3', [
+                    nextQty,
+                    t,
+                    item.productId,
+                  ])
+                  await q(
+                    `INSERT INTO movements (id, product_id, type, quantity, previous_quantity, new_quantity, note, related_sale_id, created_at)
+                     VALUES ($1, $2, 'entrée', $3, $4, $5, $6, $7, $8)`,
+                    [
+                      newId('mov'),
+                      item.productId,
+                      item.quantity,
+                      prev,
+                      nextQty,
+                      `Annulation livraison → vente ${sale.id}`,
+                      sale.id,
+                      t,
+                    ],
+                  )
+                }
+                await q(
+                  `UPDATE sales SET status='annulée', cancelled_at=$1, cancelled_by_id=$2, cancelled_by_name=$3 WHERE id=$4`,
+                  [t, authed.id, authed.name, sale.id],
+                )
+                cancelledSaleId = String(sale.id)
+              }
+            } else {
+              // Standalone delivery (no sale): restore stock from delivery lines.
+              const items = JSON.parse(String(delivery.items_json || '[]')) as {
+                productId?: string
+                quantity?: number
+              }[]
+              for (const item of items) {
+                if (!item.productId || !item.quantity) continue
+                const productRows = await q<Record<string, unknown>>('SELECT * FROM products WHERE id = $1', [
+                  item.productId,
+                ])
+                const product = productRows[0]
+                if (!product) continue
+                const prev = Number(product.quantity)
+                const nextQty = prev + Number(item.quantity)
+                await q('UPDATE products SET quantity = $1, updated_at = $2 WHERE id = $3', [
+                  nextQty,
+                  t,
+                  item.productId,
+                ])
+                await q(
+                  `INSERT INTO movements (id, product_id, type, quantity, previous_quantity, new_quantity, note, related_delivery_id, created_at)
+                   VALUES ($1, $2, 'entrée', $3, $4, $5, $6, $7, $8)`,
+                  [
+                    newId('mov'),
+                    item.productId,
+                    item.quantity,
+                    prev,
+                    nextQty,
+                    `Annulation livraison ${delivery.tracking_code || delivery.id}`,
+                    delivery.id,
+                    t,
+                  ],
+                )
+              }
+            }
+          }
+        })
 
         return respond(200, {
           delivery: mapDelivery(
             (await sqlOne<Record<string, unknown>>('SELECT * FROM deliveries WHERE id = $1', [delivery.id]))!,
           ),
+          sale: cancelledSaleId
+            ? mapSale(
+                (await sqlOne<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [
+                  cancelledSaleId,
+                ]))!,
+              )
+            : undefined,
         })
       }
     }
