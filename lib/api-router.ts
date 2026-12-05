@@ -1523,7 +1523,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
               error: 'Cette livraison est déjà validée et ne peut plus être modifiée.',
             })
           }
-          const livreurAllowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée', 'non_livrée']
+          const livreurAllowed = ['en_préparation', 'expédiée', 'en_transit', 'livrée', 'non_livrée', 'annulée']
           if (!livreurAllowed.includes(status)) {
             return respond(403, {
               error: 'Le livreur ne peut pas appliquer ce statut.',

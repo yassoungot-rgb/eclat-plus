@@ -25,12 +25,16 @@ import type { Delivery } from '../types'
 
 const statuses = Object.keys(DELIVERY_STATUS_LABELS) as DeliveryStatus[]
 /** Livreurs may pick progression statuses; cancel stays management-only. */
+const LIVREUR_STATUS_LABELS: Partial<Record<DeliveryStatus, string>> = {
+  livrée: 'Livré et payé',
+  annulée: 'Annulé',
+  en_transit: 'Reporté',
+}
+
 const livreurStatuses = ([
-  'en_préparation',
-  'expédiée',
-  'en_transit',
   'livrée',
-  'non_livrée',
+  'annulée',
+  'en_transit',
 ] as DeliveryStatus[])
 
 export function Deliveries() {
@@ -97,7 +101,7 @@ export function Deliveries() {
     }
     const sale = d.saleId ? salesById.get(d.saleId) : undefined
     const label = DELIVERY_STATUS_LABELS[nextStatus]
-    const locksAfter = nextStatus === 'livrée' || nextStatus === 'non_livrée'
+    const locksAfter = nextStatus === 'livrée' || nextStatus === 'annulée'
     const ok = confirm(
       `Confirmer « ${label} » pour ${d.trackingCode}` +
         (sale ? ` (vente ${sale.id})` : '') +
@@ -124,9 +128,11 @@ export function Deliveries() {
           ? `Livré et payé — vente ${r.sale.id} passée en Payée.`
           : nextStatus === 'livrée'
             ? `Livré et payé — ${d.trackingCode} validé (verrouillé).`
-            : nextStatus === 'non_livrée'
-              ? `Non livré — ${d.trackingCode} validé (verrouillé).`
-              : `Statut « ${label} » enregistré pour ${d.trackingCode}.`,
+            : nextStatus === 'annulée'
+              ? `Annulé — ${d.trackingCode} validé (verrouillé).`
+              : nextStatus === 'en_transit'
+                ? `Reporté — ${d.trackingCode} (modifiable tant que non final).`
+                : `Statut « ${label} » enregistré pour ${d.trackingCode}.`,
       )
     } finally {
       setValidatingId(null)
@@ -164,7 +170,7 @@ export function Deliveries() {
           <h1 className="page-title">Livraisons</h1>
           <p className="page-subtitle">
             {isLivreur
-              ? 'Vos courses — choisissez le statut puis validez ; « Livré et payé » ou « Non livré » verrouille ensuite'
+              ? 'Vos courses — choisissez le statut puis validez ; « Livré et payé » ou « Annulé » verrouille ensuite ; « Reporté » reste modifiable'
               : 'Suivi ECLAT PLUS · « Livré et payé » passe la vente de « en attente » à « Payée »'}
           </p>
         </div>
@@ -182,7 +188,8 @@ export function Deliveries() {
           </div>
           <p className="muted" style={{ marginTop: 0 }}>
             Sélectionnez un statut, puis validez. Une fois <strong>Livré et payé</strong> ou{' '}
-            <strong>Non livré</strong>, le choix est verrouillé.
+            <strong>Annulé</strong>, le choix est verrouillé. <strong>Reporté</strong> reste
+            modifiable.
           </p>
           {livreurPending.length === 0 ? (
             <p className="empty">Aucune course en attente de validation.</p>
