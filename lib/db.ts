@@ -1,6 +1,7 @@
-import { readdir, readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
+import { EMBEDDED_MIGRATIONS } from './migrations-data'
+import { pgConnectionConfig } from './pg-config'
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? ''
 /** Local-only escape hatch — never enable on public hosts. */
@@ -20,13 +21,15 @@ function requireDatabaseUrlOrPglite(): void {
   )
 }
 
+function getPool(): pg.Pool {
+  pool ??= new pg.Pool({ ...pgConnectionConfig(databaseUrl), max: 5 })
+  return pool
+}
+
 async function startLocal(): Promise<PGlite> {
   const db = new PGlite()
-  const files = (await readdir('migrations').catch(() => []))
-    .filter((f) => f.endsWith('.sql'))
-    .sort()
-  for (const file of files) {
-    await db.exec(await readFile(`migrations/${file}`, 'utf8'))
+  for (const { sql } of EMBEDDED_MIGRATIONS) {
+    await db.exec(sql)
   }
   return db
 }
@@ -36,7 +39,9 @@ export async function ensureDb(): Promise<void> {
     ready = (async () => {
       requireDatabaseUrlOrPglite()
       if (databaseUrl !== '') {
-        pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 })
+        getPool()
+        // Verify the connection early so login fails clearly if DB is down.
+        await getPool().query('select 1')
         return
       }
       local ??= startLocal().catch((error: unknown) => {
@@ -56,8 +61,7 @@ export async function sql<T = Record<string, unknown>>(
   await ensureDb()
   requireDatabaseUrlOrPglite()
   if (databaseUrl !== '') {
-    pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 })
-    return (await pool.query(text, params)).rows as T[]
+    return (await getPool().query(text, params)).rows as T[]
   }
   local ??= startLocal().catch((error: unknown) => {
     local = undefined
@@ -78,8 +82,7 @@ export async function withTransaction<T>(fn: (q: SqlFn) => Promise<T>): Promise<
   await ensureDb()
   requireDatabaseUrlOrPglite()
   if (databaseUrl !== '') {
-    pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 })
-    const client = await pool.connect()
+    const client = await getPool().connect()
     try {
       await client.query('BEGIN')
       const q: SqlFn = async <R = Record<string, unknown>>(text: string, params: unknown[] = []) =>
