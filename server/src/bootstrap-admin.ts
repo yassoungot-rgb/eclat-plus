@@ -24,7 +24,7 @@ function resetRoleAccessDefaults(roles: string[]) {
 /**
  * Provision / recover Super Admin from server env only.
  *   BOOTSTRAP_ADMIN_PASSWORD or ADMIN_PASSWORD
- *   BOOTSTRAP_ADMIN_USERNAME or ADMIN_LOGIN (default: admin ; live: yass2)
+ *   BOOTSTRAP_ADMIN_USERNAME or ADMIN_LOGIN (default: admin)
  *   BOOTSTRAP_ADMIN_NAME (default: Super Admin)
  */
 export function bootstrapAdminFromEnv() {

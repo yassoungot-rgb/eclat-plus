@@ -2,13 +2,13 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 
-/** Modes affichés sur la page de garde (liste déroulante). */
+/** Modes affichés sur la page de garde (liste déroulante) — aucun identifiant prérempli. */
 const ACCESS_MODES = [
-  { id: 'superadmin', label: 'Super Admin', usernameHint: 'yass2' },
-  { id: 'admin', label: 'Admin', usernameHint: '' },
-  { id: 'livreur', label: 'Livreur', usernameHint: '' },
-  { id: 'caissiere', label: 'Caissière', usernameHint: '' },
-  { id: 'gerant', label: 'Gérant', usernameHint: '' },
+  { id: 'superadmin', label: 'Super Admin' },
+  { id: 'admin', label: 'Admin' },
+  { id: 'livreur', label: 'Livreur' },
+  { id: 'caissiere', label: 'Caissière' },
+  { id: 'gerant', label: 'Gérant' },
 ] as const
 
 type AccessModeId = (typeof ACCESS_MODES)[number]['id'] | ''
@@ -27,11 +27,6 @@ export function Login() {
   function onAccessModeChange(modeId: AccessModeId) {
     setAccessMode(modeId)
     setError(null)
-    setPassword('')
-    if (!modeId) return
-    const mode = ACCESS_MODES.find((m) => m.id === modeId)
-    if (!mode) return
-    setUsername(mode.usernameHint)
   }
 
   async function onSubmit(e: FormEvent) {
@@ -82,10 +77,7 @@ export function Login() {
           <label>Identifiant</label>
           <input
             value={username}
-            onChange={(e) => {
-              setUsername(e.target.value)
-              setAccessMode('')
-            }}
+            onChange={(e) => setUsername(e.target.value)}
             required
             autoFocus
             autoComplete="username"
