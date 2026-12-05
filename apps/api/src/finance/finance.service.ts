@@ -46,6 +46,15 @@ const expenseInclude = {
   category: true,
   createdBy: { select: { id: true, name: true, username: true } },
   cashTx: true,
+  purchase: {
+    select: {
+      id: true,
+      number: true,
+      totalCost: true,
+      amountPaid: true,
+      status: true,
+    },
+  },
 } satisfies Prisma.ExpenseInclude;
 
 @Injectable()
@@ -234,6 +243,35 @@ export class FinanceService {
         throw new BadRequestException('Catégorie de dépense invalide');
       }
 
+      let purchaseId: string | null = null;
+      if (dto.purchaseId) {
+        const purchase = await tx.purchase.findUnique({
+          where: { id: dto.purchaseId },
+        });
+        if (!purchase) {
+          throw new NotFoundException('Commande d’achat introuvable');
+        }
+        if (purchase.status === 'CANCELLED') {
+          throw new BadRequestException('Commande d’achat annulée');
+        }
+        const due = purchase.totalCost - purchase.amountPaid;
+        if (due <= 0) {
+          throw new ConflictException(
+            'Aucune dette restante — évite un double comptage dépense',
+          );
+        }
+        if (dto.amount > due) {
+          throw new BadRequestException(
+            `Montant trop élevé vs dette (${due} FCFA)`,
+          );
+        }
+        purchaseId = purchase.id;
+        await tx.purchase.update({
+          where: { id: purchase.id },
+          data: { amountPaid: purchase.amountPaid + dto.amount },
+        });
+      }
+
       const cashTx = await tx.cashTransaction.create({
         data: {
           registerId: register.id,
@@ -241,7 +279,9 @@ export class FinanceService {
           method: dto.method as PaymentMethod,
           amount: dto.amount,
           businessDate,
-          label: `Dépense : ${category.name}`,
+          label: purchaseId
+            ? `Achat marchandises`
+            : `Dépense : ${category.name}`,
           createdById: userId,
         },
       });
@@ -253,6 +293,7 @@ export class FinanceService {
           method: dto.method as PaymentMethod,
           description: dto.description.trim(),
           receiptUrl: dto.receiptUrl?.trim() || null,
+          purchaseId,
           spentAt,
           createdById: userId,
           cashTxId: cashTx.id,
@@ -271,6 +312,7 @@ export class FinanceService {
             category: category.name,
             method: dto.method,
             cashTxId: cashTx.id,
+            purchaseId,
           },
         },
       });

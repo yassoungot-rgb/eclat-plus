@@ -132,6 +132,32 @@ export type CashTxType = (typeof CASH_TX_TYPES)[number];
 export const CLOSING_STATUSES = ['DRAFT', 'CLOSED'] as const;
 export type ClosingStatus = (typeof CLOSING_STATUSES)[number];
 
+/** Statuts commande d’achat fournisseur */
+export const PURCHASE_STATUSES = [
+  'DRAFT',
+  'ORDERED',
+  'RECEIVED',
+  'CANCELLED',
+] as const;
+export type PurchaseStatus = (typeof PURCHASE_STATUSES)[number];
+
+export const PURCHASE_STATUS_LABELS: Record<PurchaseStatus, string> = {
+  DRAFT: 'Brouillon',
+  ORDERED: 'Commandée',
+  RECEIVED: 'Reçue',
+  CANCELLED: 'Annulée',
+};
+
+/** Transitions achat : brouillon → commandée → reçue ; annulation avant réception */
+export const PURCHASE_TRANSITIONS: Partial<
+  Record<PurchaseStatus, PurchaseStatus[]>
+> = {
+  DRAFT: ['ORDERED', 'RECEIVED', 'CANCELLED'],
+  ORDERED: ['RECEIVED', 'CANCELLED'],
+  RECEIVED: [],
+  CANCELLED: [],
+};
+
 /** Catégories de dépenses seed V1 (noms FR) */
 export const EXPENSE_CATEGORY_NAMES = [
   'Achats',
