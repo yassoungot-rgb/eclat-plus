@@ -10,8 +10,8 @@ export type AppRoute =
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   superadmin: 'Super Admin',
-  admin: 'Gérant',
-  vendeur: 'Vendeur',
+  admin: 'Admin / Gérant',
+  vendeur: 'Caissière',
   magasinier: 'Magasinier',
   livreur: 'Livreur',
 }

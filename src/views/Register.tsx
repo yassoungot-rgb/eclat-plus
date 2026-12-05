@@ -16,7 +16,7 @@ type SignupMode = {
 const SIGNUP_MODES: SignupMode[] = [
   {
     role: 'vendeur',
-    title: 'Mode caisse',
+    title: 'Mode caisse (Caissière)',
     summary: 'Vend, consulte le stock utile, suit les livraisons et voit les rapports.',
   },
   {
@@ -97,26 +97,20 @@ export function Register() {
         {!done && (
           <>
             <div className="field full">
-              <label>Mode d’accès</label>
-              <div className="signup-modes" role="radiogroup" aria-label="Mode d’accès">
+              <label htmlFor="signup-access-mode">Mode d’accès</label>
+              <select
+                id="signup-access-mode"
+                value={role}
+                onChange={(e) => setRole(e.target.value as SignupRole)}
+                aria-label="Mode d’accès"
+                required
+              >
                 {SIGNUP_MODES.map((mode) => (
-                  <label
-                    key={mode.role}
-                    className={`signup-mode${role === mode.role ? ' active' : ''}`}
-                  >
-                    <input
-                      type="radio"
-                      name="signup-role"
-                      value={mode.role}
-                      checked={role === mode.role}
-                      onChange={() => setRole(mode.role)}
-                    />
-                    <span className="signup-mode-title">{mode.title}</span>
-                    <span className="signup-mode-role">{ROLE_LABELS[mode.role]}</span>
-                    <span className="signup-mode-summary">{mode.summary}</span>
-                  </label>
+                  <option key={mode.role} value={mode.role}>
+                    {mode.title} — {ROLE_LABELS[mode.role]}
+                  </option>
                 ))}
-              </div>
+              </select>
               {selected && <p className="field-hint">{selected.summary}</p>}
             </div>
 
