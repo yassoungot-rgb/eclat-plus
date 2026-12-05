@@ -1,7 +1,8 @@
-// ECLAT-PLUS — schéma Prisma Phase 2
+// ECLAT-PLUS — schéma Prisma Phase 2–4
 // Base : docs/schema-prisma-draft.prisma (Phase 1) + décisions validées.
 // Montants : entiers FCFA (Int). Pas d'e-commerce.
 // Diffs vs draft : voir docs/schema-phase2-diffs.md
+// Phase 4 : deliveryDistrict (quartier), tiktokLiveId optionnel sur Order.
 
 generator client {
   provider = "prisma-client-js"
@@ -288,7 +289,12 @@ model Order {
   notes           String?
   requiresDelivery Boolean      @default(false)
   deliveryAddress String?
+  /// Commune (ex. Cocody, Yopougon)
   deliveryCity    String?
+  /// Quartier
+  deliveryDistrict String?
+  /// Identifiant live TikTok (source TIKTOK_LIVE)
+  tiktokLiveId    String?
   createdById     String
   cancelledById   String?
   cancelledAt     DateTime?
@@ -312,6 +318,9 @@ model Order {
   @@index([customerId])
   @@index([createdById])
   @@index([createdAt])
+  @@index([customerPhone])
+  @@index([tiktokLiveId])
+  @@index([number])
 }
 
 model OrderItem {

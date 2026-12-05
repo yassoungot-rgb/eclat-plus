@@ -62,8 +62,9 @@ Documenté uniquement dans [`.env.example`](./.env.example) (jamais de secrets c
 | `SEED_SUPERADMIN_USERNAME` / `PASSWORD` | `superadmin` / `super123` | SUPER_ADMIN |
 | `SEED_STOCK_USERNAME` / `PASSWORD` | `stock` / `stock123` | STOCK_MANAGER |
 | `SEED_DELIVERY_USERNAME` / `PASSWORD` | `livreur` / `livreur123` | DELIVERY (403 sur mouvements) |
+| `SEED_SALES_USERNAME` / `PASSWORD` | `vendeur` / `vendeur123` | SALES_AGENT (clients / commandes) |
 
-Une caisse « Caisse principale » + catalogue cosmétiques CI (catégories, marques, produits, alertes démo) sont créés au seed.
+Une caisse « Caisse principale » + catalogue cosmétiques CI + clients / commande démo Phase 4 sont créés au seed.
 
 ## Phase 3 — Catalogue & stocks
 
@@ -98,21 +99,22 @@ Couvre : création produit, entrée stock, sortie refusée si insuffisant, alert
 |----------|--------|
 | `pnpm dev` | API Nest + web Next en parallèle (Turbo) |
 | `pnpm build` | Build monorepo |
-| `pnpm test` | Tests API (auth + stock) |
+| `pnpm test` | Tests API (auth + stock + commandes) |
 | `pnpm db:migrate:dev` | Migration interactive |
 | `pnpm db:seed` | Rejouer le seed |
 
 ## Structure
 
 ```text
-apps/api          NestJS — auth JWT, catalogue, stocks, Swagger
-apps/web          Next.js — login + catalogue / stocks
-packages/shared   Enums / helpers FCFA / stock
+apps/api          NestJS — auth JWT, catalogue, stocks, clients, commandes, Swagger
+apps/web          Next.js — login + catalogue / stocks / clients / commandes
+packages/shared   Enums / helpers FCFA / stock / commandes
 prisma/           Schéma, migrations, seed
 legacy/           Ancien prototype (source migration)
 tooling/scripts/  Plan migration SQLite → Postgres
 docs/             Notes techniques repo
 ```
+
 
 ## Migration depuis le prototype
 
@@ -125,6 +127,14 @@ Voir [`tooling/scripts/migrate-from-legacy.md`](./tooling/scripts/migrate-from-l
 - Acomptes : **tout-ou-rien**  
 - Rôles : SUPER_ADMIN, ADMIN, MANAGER, SALES_AGENT, STOCK_MANAGER, DELIVERY, ACCOUNTANT  
 
-## Hors scope Phase 3
+## Phase 4 — Clients & commandes
 
-Commandes, livraisons, finances, mobile Expo, clôture.
+- API : `/customers`, `/orders` (+ `transition` / `cancel`)
+- Confirmation → réserve stock ; annulation → libère ; refus si disponible insuffisant
+- N° reçu `ECLAT-######` ; paiement V1 `UNPAID` | `PAID`
+- UI : `/customers`, `/orders` (+ création / détail)
+- Détails : Project store `docs/phase4-runbook.md`
+
+## Hors scope Phase 4
+
+Livraisons / affectation livreur, paiements multi-moyens complets, mobile Expo, clôture, rapports PDF.

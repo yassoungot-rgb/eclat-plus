@@ -65,6 +65,37 @@ export function canReadCatalog(user: AuthUserDto | null): boolean {
   ]);
 }
 
+export function canReadOrders(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'SALES_AGENT',
+    'STOCK_MANAGER',
+  ]);
+}
+
+export function canWriteOrders(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'SALES_AGENT',
+  ]);
+}
+
+export function canCancelOrders(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, ['SUPER_ADMIN', 'ADMIN', 'MANAGER']);
+}
+
+export function canReadCustomers(user: AuthUserDto | null): boolean {
+  return canReadOrders(user);
+}
+
+export function canWriteCustomers(user: AuthUserDto | null): boolean {
+  return canWriteOrders(user);
+}
+
 async function throwApiError(res: Response): Promise<never> {
   const body = (await res.json().catch(() => null)) as {
     message?: string | string[];
@@ -165,4 +196,54 @@ export type StockAlerts = {
   lowStock: Product[];
   outOfStock: Product[];
   counts: { lowStock: number; outOfStock: number };
+};
+
+export type Customer = {
+  id: string;
+  name: string;
+  phone: string | null;
+  phone2: string | null;
+  email: string | null;
+  address: string | null;
+  city: string | null;
+  notes: string | null;
+  _count?: { orders: number };
+};
+
+export type OrderItem = {
+  id: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+  lineTotal: number;
+};
+
+export type Order = {
+  id: string;
+  number: string;
+  source: string;
+  status: string;
+  paymentStatus: string;
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  subtotal: number;
+  discountAmount: number;
+  deliveryFee: number;
+  total: number;
+  notes: string | null;
+  requiresDelivery: boolean;
+  deliveryAddress: string | null;
+  deliveryCity: string | null;
+  deliveryDistrict: string | null;
+  tiktokLiveId: string | null;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  createdAt: string;
+  items: OrderItem[];
+  customer?: Customer | null;
 };

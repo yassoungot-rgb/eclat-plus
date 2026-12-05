@@ -7,6 +7,8 @@ import { AppShell } from '@/components/AppShell';
 import {
   apiFetch,
   canReadCatalog,
+  canReadCustomers,
+  canReadOrders,
   getStoredToken,
   getStoredUser,
   type StockAlerts,
@@ -35,7 +37,7 @@ export default function HomePage() {
           {BRAND_NAME}
         </h1>
         <p className="mt-2 text-[var(--brand-muted)]">
-          Catalogue et stocks — Phase 3
+          Catalogue, stocks, clients et commandes — Phase 4
         </p>
       </header>
 
@@ -46,9 +48,9 @@ export default function HomePage() {
             Rôles : {user.roles.join(', ')}
           </p>
 
-          {canReadCatalog(user) ? (
-            <>
-              <div className="mt-6 flex flex-wrap gap-3 text-sm">
+          <div className="mt-6 flex flex-wrap gap-3 text-sm">
+            {canReadCatalog(user) && (
+              <>
                 <Link
                   href="/products"
                   className="rounded-xl bg-[var(--brand-rose-deep)] px-4 py-2 font-medium text-white transition hover:opacity-90"
@@ -64,23 +66,29 @@ export default function HomePage() {
                     ? ` (${alerts.counts.lowStock + alerts.counts.outOfStock})`
                     : ''}
                 </Link>
-                <Link
-                  href="/stock/movements"
-                  className="rounded-xl border border-[rgba(44,36,32,0.15)] bg-white/80 px-4 py-2 font-medium"
-                >
-                  Mouvements
-                </Link>
-              </div>
-              {alerts && (
-                <p className="mt-4 text-sm text-[var(--brand-muted)]">
-                  {alerts.counts.outOfStock} rupture(s) ·{' '}
-                  {alerts.counts.lowStock} sous seuil
-                </p>
-              )}
-            </>
-          ) : (
+              </>
+            )}
+            {canReadCustomers(user) && (
+              <Link
+                href="/customers"
+                className="rounded-xl border border-[rgba(44,36,32,0.15)] bg-white/80 px-4 py-2 font-medium"
+              >
+                Clients
+              </Link>
+            )}
+            {canReadOrders(user) && (
+              <Link
+                href="/orders"
+                className="rounded-xl border border-[rgba(44,36,32,0.15)] bg-white/80 px-4 py-2 font-medium"
+              >
+                Commandes
+              </Link>
+            )}
+          </div>
+          {alerts && canReadCatalog(user) && (
             <p className="mt-4 text-sm text-[var(--brand-muted)]">
-              Aucun module catalogue n’est exposé pour votre rôle.
+              {alerts.counts.outOfStock} rupture(s) ·{' '}
+              {alerts.counts.lowStock} sous seuil
             </p>
           )}
         </section>
