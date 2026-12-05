@@ -25,6 +25,8 @@ export function Deliveries() {
   const { user } = useAuth()
   const { data, addDelivery, updateDeliveryStatus, activeLivreurs } = useBoutique()
   const isLivreur = user?.role === 'livreur'
+  const canEditStatus =
+    user?.role === 'livreur' || user?.role === 'admin' || user?.role === 'superadmin'
   const [filter, setFilter] = useState<DeliveryStatus | 'all'>('all')
   const [showForm, setShowForm] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -134,28 +136,46 @@ export function Deliveries() {
                       </td>
                       <td className="strong">{formatMoney(d.total)}</td>
                       <td>
-                        <select
-                          className="status-select"
-                          value={d.status}
-                          onChange={async (e) => {
-                            const status = e.target.value as DeliveryStatus
-                            const r = await updateDeliveryStatus(d.id, status)
-                            if (r.ok === false) { flash(r.error); return }
-                            flash(
-                              status === 'livrée' && awaiting
-                                ? `Livrée — vente ${sale!.id} payée (CA à la date de la vente).`
-                                : 'Statut mis à jour.',
-                            )
-                          }}
-                        >
-                          {statuses.map((s) => (
-                            <option key={s} value={s}>{DELIVERY_STATUS_LABELS[s]}</option>
-                          ))}
-                        </select>
-                        {awaiting && (
-                          <div className="muted" style={{ fontSize: '0.75rem', marginTop: 4 }}>
-                            Passez en « Livrée » pour valider le paiement
-                          </div>
+                        {canEditStatus ? (
+                          <>
+                            <select
+                              className="status-select"
+                              value={d.status}
+                              onChange={async (e) => {
+                                const status = e.target.value as DeliveryStatus
+                                const r = await updateDeliveryStatus(d.id, status)
+                                if (r.ok === false) {
+                                  flash(r.error)
+                                  return
+                                }
+                                flash(
+                                  status === 'livrée' && awaiting
+                                    ? `Livrée — vente ${sale!.id} payée (CA à la date de la vente).`
+                                    : 'Statut mis à jour.',
+                                )
+                              }}
+                            >
+                              {statuses.map((s) => (
+                                <option key={s} value={s}>
+                                  {DELIVERY_STATUS_LABELS[s]}
+                                </option>
+                              ))}
+                            </select>
+                            {awaiting && (
+                              <div className="muted" style={{ fontSize: '0.75rem', marginTop: 4 }}>
+                                Passez en « Livrée » pour valider le paiement
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <span className="badge badge-info">{DELIVERY_STATUS_LABELS[d.status]}</span>
+                            {awaiting && (
+                              <div className="muted" style={{ fontSize: '0.75rem', marginTop: 4 }}>
+                                Paiement à confirmer par le livreur ou un gérant
+                              </div>
+                            )}
+                          </>
                         )}
                       </td>
                       <td>

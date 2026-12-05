@@ -1089,6 +1089,15 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       if (params && method === 'PATCH') {
         const denied = requireModule(authed, roleAccess, '/livraisons')
         if (denied) return withCors(denied, origin)
+        // Status changes (and COD auto-pay on « livrée ») are limited to the assigned
+        // courier or admin/superadmin — not every role that can view /livraisons.
+        const canManageStatus =
+          authed.role === 'livreur' || authed.role === 'admin' || authed.role === 'superadmin'
+        if (!canManageStatus) {
+          return respond(403, {
+            error: 'Seul le livreur affecté ou un gérant peut modifier le statut d’une livraison.',
+          })
+        }
         const delivery = await sqlOne<Record<string, unknown>>('SELECT * FROM deliveries WHERE id = $1', [
           params.id,
         ])
@@ -1112,6 +1121,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
             [status, t, status, t, delivery.id],
           )
 
+          // Auto-confirm COD only when an authorized actor marks the course delivered.
           if (status === 'livrée' && delivery.sale_id) {
             const saleRows = await q<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [
               delivery.sale_id,
@@ -1238,7 +1248,8 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     }
 
     if (method === 'POST' && pathname === '/api/livreurs') {
-      const denied = requireModule(authed, roleAccess, '/livreurs')
+      // Same bar as GET :id — full PII write/readback is admin/superadmin only.
+      const denied = requireRoles(authed, 'admin')
       if (denied) return withCors(denied, origin)
       const p = (await readJsonBody(request)) as Record<string, unknown>
       const t = now()
@@ -1306,7 +1317,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         return respond(200, { livreur: mapLivreur(row) })
       }
       if (params && method === 'PATCH') {
-        const denied = requireModule(authed, roleAccess, '/livreurs')
+        const denied = requireRoles(authed, 'admin')
         if (denied) return withCors(denied, origin)
         const existing = await sqlOne<Record<string, unknown>>('SELECT * FROM livreurs WHERE id = $1', [params.id])
         if (!existing) return respond(404, { error: 'Livreur introuvable.' })
@@ -1377,7 +1388,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         return respond(200, { livreur: mapLivreur(next) })
       }
       if (params && method === 'DELETE') {
-        const denied = requireModule(authed, roleAccess, '/livreurs')
+        const denied = requireRoles(authed, 'admin')
         if (denied) return withCors(denied, origin)
         await sql('DELETE FROM livreurs WHERE id = $1', [params.id])
         return respond(200, { ok: true })
