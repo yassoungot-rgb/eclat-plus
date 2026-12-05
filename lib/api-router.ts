@@ -1499,6 +1499,73 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       }
     }
 
+    // ——— Full data export (admin / superadmin) — no password hashes, no ID photo blobs ———
+    if (method === 'GET' && pathname === '/api/export') {
+      const denied = requireRoles(authed, 'admin')
+      if (denied) return withCors(denied, origin)
+      const [
+        products,
+        sales,
+        deliveries,
+        movements,
+        livreurs,
+        users,
+        roleAccessRows,
+        pendingResets,
+      ] = await Promise.all([
+        sql<Record<string, unknown>>('SELECT * FROM products ORDER BY name'),
+        sql<Record<string, unknown>>('SELECT * FROM sales ORDER BY created_at'),
+        sql<Record<string, unknown>>('SELECT * FROM deliveries ORDER BY created_at'),
+        sql<Record<string, unknown>>('SELECT * FROM movements ORDER BY created_at'),
+        sql<Record<string, unknown>>('SELECT * FROM livreurs ORDER BY name'),
+        sql<Record<string, unknown>>('SELECT * FROM users ORDER BY name'),
+        sql<{ role: string; route: string }>('SELECT role, route FROM role_access ORDER BY role, route'),
+        sql<{ id: string; user_id: string; username: string; status: string; created_at: string }>(
+          `SELECT id, user_id, username, status, created_at FROM password_resets
+           WHERE status = 'pending' ORDER BY created_at`,
+        ).catch(() => [] as { id: string; user_id: string; username: string; status: string; created_at: string }[]),
+      ])
+      const payload = {
+        exportedAt: now(),
+        exportedBy: { id: authed.id, username: authed.username, role: authed.role },
+        products: products.map(mapProduct),
+        sales: sales.map(mapSale),
+        deliveries: deliveries.map(mapDelivery),
+        movements: movements.map(mapMovement),
+        livreurs: livreurs.map((r) => {
+          const full = mapLivreur(r)
+          return {
+            ...full,
+            idPhotoRecto: full.idPhotoRecto ? '[omitted]' : undefined,
+            idPhotoVerso: full.idPhotoVerso ? '[omitted]' : undefined,
+            licensePhotoRecto: full.licensePhotoRecto ? '[omitted]' : undefined,
+            licensePhotoVerso: full.licensePhotoVerso ? '[omitted]' : undefined,
+            hasIdPhotoRecto: Boolean(full.idPhotoRecto),
+            hasIdPhotoVerso: Boolean(full.idPhotoVerso),
+            hasLicensePhotoRecto: Boolean(full.licensePhotoRecto),
+            hasLicensePhotoVerso: Boolean(full.licensePhotoVerso),
+          }
+        }),
+        users: users.map(mapUser),
+        roleAccess: roleAccessRows,
+        passwordResetsPending: pendingResets.map((r) => ({
+          id: r.id,
+          userId: r.user_id,
+          username: r.username,
+          status: r.status,
+          createdAt: r.created_at,
+        })),
+      }
+      const headers = new Headers()
+      securityHeaders(headers, origin)
+      headers.set('Content-Type', 'application/json; charset=utf-8')
+      headers.set(
+        'Content-Disposition',
+        `attachment; filename="eclat-plus-export-${new Date().toISOString().slice(0, 10)}.json"`,
+      )
+      return new Response(JSON.stringify(payload, null, 2), { status: 200, headers })
+    }
+
     // ——— Users ———
     if (method === 'GET' && pathname === '/api/users') {
       const denied = requireRoles(authed, 'admin')

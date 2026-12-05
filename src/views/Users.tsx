@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { KeyRound, Plus, Shield } from 'lucide-react'
+import { Download, KeyRound, Plus, Shield } from 'lucide-react'
 import { PasswordField } from '../components/PasswordField'
-import { api } from '../lib/api'
+import { api, getToken } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBoutique } from '../lib/store'
 import {
@@ -56,6 +56,7 @@ export function Users() {
   const [toast, setToast] = useState<string | null>(null)
   const [pendingResets, setPendingResets] = useState<PendingReset[]>([])
   const [resetBusyId, setResetBusyId] = useState<string | null>(null)
+  const [exportBusy, setExportBusy] = useState(false)
 
   const assignableRoles = ALL_ROLES.filter((r) => r !== 'superadmin' || isSuperAdmin)
   const livreurOptions = useMemo(() => {
@@ -87,6 +88,39 @@ export function Users() {
   useEffect(() => {
     void loadPendingResets()
   }, [loadPendingResets])
+
+  async function downloadExport() {
+    setExportBusy(true)
+    try {
+      const res = await fetch('/api/export', {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      })
+      const text = await res.text()
+      if (!res.ok) {
+        let message = `Erreur ${res.status}`
+        try {
+          message = (JSON.parse(text) as { error?: string }).error || message
+        } catch {
+          /* keep status message */
+        }
+        throw new Error(message)
+      }
+      const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `eclat-plus-export-${new Date().toISOString().slice(0, 10)}.json`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+      flash('Export téléchargé.')
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Export impossible.')
+    } finally {
+      setExportBusy(false)
+    }
+  }
 
   async function resolveReset(id: string, action: 'approve' | 'reject') {
     setResetBusyId(id)
@@ -143,17 +177,27 @@ export function Users() {
           <h1 className="page-title">Utilisateurs</h1>
           <p className="page-subtitle">Comptes et modes d’accès par rôle</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            setEditId(null)
-            setForm(emptyForm)
-            setShow(true)
-          }}
-        >
-          <Plus size={16} /> Nouvel utilisateur
-        </button>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={exportBusy}
+            onClick={() => void downloadExport()}
+          >
+            <Download size={16} /> {exportBusy ? 'Export…' : 'Exporter JSON'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setEditId(null)
+              setForm(emptyForm)
+              setShow(true)
+            }}
+          >
+            <Plus size={16} /> Nouvel utilisateur
+          </button>
+        </div>
       </header>
 
       {pendingResets.length > 0 && (
