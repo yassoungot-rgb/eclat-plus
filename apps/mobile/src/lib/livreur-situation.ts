@@ -1,0 +1,93 @@
+/** Mirrors gest `lib/livreur-situation.ts` for offline fallback. */
+
+export type LivreurSituationBucket = {
+  count: number;
+  salesTotal: number;
+};
+
+export type LivreurSituationDuJour = {
+  date: string;
+  confirmées: LivreurSituationBucket;
+  annulées: LivreurSituationBucket;
+  nonLivrées: LivreurSituationBucket;
+  fraisLivraison: { count: number; total: number };
+};
+
+export type LivreurSituationDeliveryInput = {
+  status: string;
+  total: number;
+  deliveryFee: number;
+  createdAt: string;
+  updatedAt?: string;
+  deliveredAt?: string | null;
+  saleTotal?: number | null;
+};
+
+function dayKey(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const key = String(iso).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : null;
+}
+
+export function todayKey(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+export function isDeliveryOnDay(
+  d: Pick<
+    LivreurSituationDeliveryInput,
+    'createdAt' | 'updatedAt' | 'deliveredAt'
+  >,
+  day: string,
+): boolean {
+  return (
+    dayKey(d.createdAt) === day ||
+    dayKey(d.updatedAt) === day ||
+    dayKey(d.deliveredAt) === day
+  );
+}
+
+function emptyBucket(): LivreurSituationBucket {
+  return { count: 0, salesTotal: 0 };
+}
+
+export function computeLivreurSituationDuJour(
+  deliveries: LivreurSituationDeliveryInput[],
+  day: string = todayKey(),
+): LivreurSituationDuJour {
+  const confirmées = emptyBucket();
+  const annulées = emptyBucket();
+  const nonLivrées = emptyBucket();
+  let fraisCount = 0;
+  let fraisTotal = 0;
+
+  for (const d of deliveries) {
+    if (!isDeliveryOnDay(d, day)) continue;
+    const saleTotal =
+      d.saleTotal != null && Number.isFinite(Number(d.saleTotal))
+        ? Math.max(0, Math.round(Number(d.saleTotal)))
+        : Math.max(0, Math.round(Number(d.total) || 0));
+    const fee = Math.max(0, Math.round(Number(d.deliveryFee) || 0));
+    fraisCount += 1;
+    fraisTotal += fee;
+
+    if (d.status === 'livrée') {
+      confirmées.count += 1;
+      confirmées.salesTotal += saleTotal;
+    } else if (d.status === 'annulée') {
+      annulées.count += 1;
+      annulées.salesTotal += saleTotal;
+    } else {
+      nonLivrées.count += 1;
+      nonLivrées.salesTotal += saleTotal;
+    }
+  }
+
+  return {
+    date: day,
+    confirmées,
+    annulées,
+    nonLivrées,
+    fraisLivraison: { count: fraisCount, total: fraisTotal },
+  };
+}

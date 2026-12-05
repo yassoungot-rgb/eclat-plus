@@ -20,12 +20,19 @@ import {
   isLivreurLockedStatus,
   type LivreurStatusValue,
 } from '@/lib/labels';
+import {
+  computeLivreurSituationDuJour,
+  type LivreurSituationDuJour,
+} from '@/lib/livreur-situation';
 import { colors } from '@/lib/theme';
 
 export default function CourierMissionsScreen() {
   const { token, user, logout } = useAuth();
   const router = useRouter();
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [situation, setSituation] = useState<LivreurSituationDuJour | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -37,7 +44,29 @@ export default function CourierMissionsScreen() {
         '/deliveries/mine',
         { token },
       );
-      setDeliveries(res.deliveries || []);
+      const list = res.deliveries || [];
+      setDeliveries(list);
+
+      let nextSituation = computeLivreurSituationDuJour(
+        list.map((d) => ({
+          status: d.status,
+          total: d.total,
+          deliveryFee: d.deliveryFee,
+          createdAt: d.createdAt,
+          updatedAt: d.updatedAt,
+          deliveredAt: d.deliveredAt,
+        })),
+      );
+      try {
+        const sit = await apiFetch<{ situation: LivreurSituationDuJour }>(
+          '/deliveries/mine/situation-du-jour',
+          { token },
+        );
+        if (sit?.situation) nextSituation = sit.situation;
+      } catch {
+        // Endpoint may not be live yet — local compute stays as fallback.
+      }
+      setSituation(nextSituation);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
@@ -87,6 +116,39 @@ export default function CourierMissionsScreen() {
         « Annulé » verrouillent la course.
       </Muted>
       <ErrorBox message={error} />
+
+      {situation ? (
+        <Card>
+          <Text style={styles.situationTitle}>Situation journalière</Text>
+          <Muted>Aujourd’hui · {situation.date}</Muted>
+          <View style={styles.situationGrid}>
+            <SituationStat
+              label="Confirmées"
+              hint="Livré et payé"
+              value={situation.confirmées.salesTotal}
+              count={situation.confirmées.count}
+            />
+            <SituationStat
+              label="Annulées"
+              hint="Annulé"
+              value={situation.annulées.salesTotal}
+              count={situation.annulées.count}
+            />
+            <SituationStat
+              label="Non livrées"
+              hint="Reporté / ouvert / non livré"
+              value={situation.nonLivrées.salesTotal}
+              count={situation.nonLivrées.count}
+            />
+            <SituationStat
+              label="Frais livraison"
+              hint="Cumul du jour"
+              value={situation.fraisLivraison.total}
+              count={situation.fraisLivraison.count}
+            />
+          </View>
+        </Card>
+      ) : null}
 
       <SectionTitle>À valider ({pending.length})</SectionTitle>
       {pending.length === 0 ? <Muted>Aucune course ouverte.</Muted> : null}
@@ -145,6 +207,28 @@ export default function CourierMissionsScreen() {
   );
 }
 
+function SituationStat({
+  label,
+  hint,
+  value,
+  count,
+}: {
+  label: string;
+  hint: string;
+  value: number;
+  count: number;
+}) {
+  return (
+    <View style={styles.situationStat}>
+      <Text style={styles.situationLabel}>{label}</Text>
+      <Text style={styles.situationValue}>{formatFcfa(value)}</Text>
+      <Text style={styles.situationHint}>
+        {count} · {hint}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   badge: {
     fontFamily: 'Manrope_600SemiBold',
@@ -163,5 +247,38 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_700Bold',
     fontSize: 15,
     color: colors.roseDeep,
+  },
+  situationTitle: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 16,
+    color: colors.ink,
+    marginBottom: 2,
+  },
+  situationGrid: {
+    marginTop: 12,
+    gap: 10,
+  },
+  situationStat: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingTop: 10,
+  },
+  situationLabel: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 12,
+    color: colors.muted,
+    textTransform: 'uppercase',
+  },
+  situationValue: {
+    marginTop: 2,
+    fontFamily: 'Fraunces_600SemiBold',
+    fontSize: 20,
+    color: colors.ink,
+  },
+  situationHint: {
+    marginTop: 2,
+    fontFamily: 'Manrope_500Medium',
+    fontSize: 12,
+    color: colors.muted,
   },
 });
