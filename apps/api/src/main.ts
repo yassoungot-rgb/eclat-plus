@@ -45,9 +45,10 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, document);
 
   const port = Number(process.env.API_PORT || 3001);
-  await app.listen(port);
+  // 0.0.0.0 : joignable depuis le téléphone sur le LAN (pas seulement localhost)
+  await app.listen(port, '0.0.0.0');
   // eslint-disable-next-line no-console
-  console.log(`ECLAT-PLUS API http://localhost:${port}/${prefix}`);
+  console.log(`ECLAT-PLUS API http://0.0.0.0:${port}/${prefix}`);
   // eslint-disable-next-line no-console
   console.log(`Swagger      http://localhost:${port}/api/docs`);
 }

@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "ECLAT-PLUS",
+    "slug": "eclat-plus",
+    "version": "0.8.0",
+    "orientation": "portrait",
+    "scheme": "eclatplus",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#faf6f1"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "ci.eclatplus.mobile"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#faf6f1"
+      },
+      "package": "ci.eclatplus.mobile",
+      "versionCode": 1,
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE"
+      ],
+      "usesCleartextTraffic": true
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "apiUrl": "http://192.168.1.20:3001/api/v1"
+    }
+  }
+}

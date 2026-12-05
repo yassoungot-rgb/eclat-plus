@@ -3,7 +3,7 @@
 Logiciel de gestion pour boutique physique de cosmétiques (Côte d’Ivoire).  
 **Pas d’e-commerce.** Marque UI : **ECLAT-PLUS**.
 
-Stack : **pnpm + Turborepo** · NestJS (`apps/api`) · Next.js App Router (`apps/web`) · PostgreSQL + Prisma · package partagé (`packages/shared`).
+Stack : **pnpm + Turborepo** · NestJS (`apps/api`) · Next.js App Router (`apps/web`) · Expo (`apps/mobile`) · PostgreSQL + Prisma · package partagé (`packages/shared`).
 
 Le prototype Vite/Express/SQLite/Capacitor est conservé sous [`legacy/`](./legacy/) pour la migration de données.
 
@@ -49,6 +49,7 @@ Services :
 | Service | URL |
 |---------|-----|
 | Web | http://localhost:3000 |
+| Mobile Expo | `pnpm --filter @eclat-plus/mobile start` (Expo Go) |
 | API | http://localhost:3001/api/v1 |
 | Swagger | http://localhost:3001/api/docs |
 | Health | http://localhost:3001/api/v1/health |
@@ -111,12 +112,17 @@ Couvre : création produit, entrée stock, sortie refusée si insuffisant, alert
 ```text
 apps/api          NestJS — auth JWT, catalogue, stocks, clients, commandes, livraisons, finances, rapports, Swagger
 apps/web          Next.js — login + catalogue / stocks / clients / commandes / livraisons / finances / rapports
+apps/mobile       Expo — livreur + modules lecture selon rôles (Phase 8)
 packages/shared   Enums / helpers FCFA / stock / commandes / livraisons / finances
 prisma/           Schéma, migrations, seed
 legacy/           Ancien prototype (source migration)
 tooling/scripts/  Plan migration SQLite → Postgres
 docs/             Notes techniques repo
 ```
+
+## Phase 8 — Mobile Expo
+
+Voir [`apps/mobile/README.md`](./apps/mobile/README.md) : Expo Go, `EXPO_PUBLIC_API_URL`, écrans par rôle, typecheck.
 
 
 ## Migration depuis le prototype
@@ -166,4 +172,11 @@ App Expo (Phase 8), clôture journalière complète (Phase 6), exports PDF/Excel
 
 ## Hors scope Phase 7
 
-App Expo (Phase 8), déploiement prod, migration legacy complète, multi-caisses.
+Déploiement prod, migration legacy complète, multi-caisses.
+
+## Phase 8 — Application mobile Expo
+
+- App : `apps/mobile` (Expo Router + SecureStore JWT)
+- Livreur : missions `/courier` (statut, encaissement CI, reversement)
+- Autres rôles : modules lecture branchés API selon permissions (pas de placeholders)
+- Config : `EXPO_PUBLIC_API_URL` · README : `apps/mobile/README.md`
