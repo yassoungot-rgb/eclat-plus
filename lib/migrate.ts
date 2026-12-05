@@ -1,6 +1,6 @@
 import pg from 'pg'
 import { EMBEDDED_MIGRATIONS } from './migrations-data'
-import { pgConnectionConfig } from './pg-config'
+import { pgPoolConfigs } from './pg-config'
 
 function connectionCandidates(): string[] {
   const pooled = (process.env['DATABASE_URL'] ?? '').trim()
@@ -15,17 +15,19 @@ async function withClient<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> 
   const urls = connectionCandidates()
   let lastError: unknown
   for (const connectionString of urls) {
-    const client = new pg.Client(pgConnectionConfig(connectionString))
-    try {
-      await client.connect()
+    for (const config of pgPoolConfigs(connectionString)) {
+      const client = new pg.Client(config)
       try {
-        return await fn(client)
-      } finally {
+        await client.connect()
+        try {
+          return await fn(client)
+        } finally {
+          await client.end().catch(() => undefined)
+        }
+      } catch (error) {
+        lastError = error
         await client.end().catch(() => undefined)
       }
-    } catch (error) {
-      lastError = error
-      await client.end().catch(() => undefined)
     }
   }
   throw lastError instanceof Error ? lastError : new Error('migrate: unable to connect')
@@ -34,7 +36,7 @@ async function withClient<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> 
 /**
  * Apply pending SQL migrations at runtime (idempotent).
  * Uses embedded SQL so Next.js hosting does not depend on a migrations/ cwd.
- * Tries DATABASE_URL_UNPOOLED first, then DATABASE_URL.
+ * Tries DATABASE_URL_UNPOOLED first, then DATABASE_URL, across SSL strategies.
  */
 export async function migrateFromEnv(): Promise<void> {
   if (connectionCandidates().length === 0) return
