@@ -34,7 +34,6 @@ async function resetRoleAccessDefaults(roles: string[]) {
  */
 export async function bootstrapAdminFromEnv() {
   if (bootstrapped) return
-  bootstrapped = true
 
   const password = env('ADMIN_PASSWORD', 'BOOTSTRAP_ADMIN_PASSWORD')
   const username =
@@ -48,12 +47,14 @@ export async function bootstrapAdminFromEnv() {
         'ECLAT PLUS: aucun utilisateur. Définissez BOOTSTRAP_ADMIN_PASSWORD (ou ADMIN_PASSWORD) pour créer le Super Admin au démarrage.',
       )
     }
+    bootstrapped = true
     return
   }
 
   const policyError = validatePasswordPolicy(password)
   if (policyError) {
     console.error(`ECLAT PLUS: mot de passe bootstrap invalide — ${policyError}`)
+    // Do not mark bootstrapped: a later republish with a valid secret can retry.
     return
   }
 
@@ -95,4 +96,5 @@ export async function bootstrapAdminFromEnv() {
   // Reapply default module access for direction + gérance.
   await resetRoleAccessDefaults(['superadmin', 'admin'])
   console.log('ECLAT PLUS: modes d’accès direction / gérance rétablis.')
+  bootstrapped = true
 }

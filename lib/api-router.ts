@@ -44,19 +44,48 @@ type AuthUser = {
 }
 
 let dbReady: Promise<void> | undefined
+let lastDbInitCode: 'DB_CONNECT' | 'DB_MIGRATE' | 'DB_READY' | undefined
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 async function initDbOnce() {
   if (!dbReady) {
     dbReady = (async () => {
-      await ensureDb()
-      // Ensure schema exists even if build-time migrate did not run against this DB.
-      await migrateFromEnv()
-      await seedIfEmpty()
-      await scrubPlaintextPasswords()
-      await bootstrapAdminFromEnv()
+      try {
+        await ensureDb()
+      } catch (error) {
+        lastDbInitCode = 'DB_CONNECT'
+        throw error
+      }
+      try {
+        // Ensure schema exists even if build-time migrate did not run against this DB.
+        await migrateFromEnv()
+      } catch (error) {
+        lastDbInitCode = 'DB_MIGRATE'
+        throw error
+      }
+      // Seed / scrub / bootstrap must not take the API down if secrets or data conflict.
+      try {
+        await seedIfEmpty()
+      } catch (error) {
+        console.error('ECLAT PLUS: seed failed', error)
+      }
+      try {
+        await scrubPlaintextPasswords()
+      } catch (error) {
+        console.error('ECLAT PLUS: password scrub failed', error)
+      }
+      try {
+        await bootstrapAdminFromEnv()
+      } catch (error) {
+        console.error('ECLAT PLUS: admin bootstrap failed', error)
+      }
+      lastDbInitCode = 'DB_READY'
     })().catch((error: unknown) => {
       dbReady = undefined
-      console.error('ECLAT PLUS: DB init failed', error)
+      console.error('ECLAT PLUS: DB init failed', lastDbInitCode || 'DB_CONNECT', errorMessage(error))
       throw error
     })
   }
@@ -497,10 +526,11 @@ export async function handleApiRequest(request: Request): Promise<Response> {
   try {
     await initDbOnce()
   } catch (error) {
-    console.error('API DB init failed', error)
+    console.error('API DB init failed', lastDbInitCode || 'DB_CONNECT', error)
     // Distinguish infra failure from app bugs — login cannot work until DB is ready.
     return respond(503, {
       error: 'Base de données indisponible. Réessayez dans un instant ou contactez un administrateur.',
+      code: lastDbInitCode || 'DB_CONNECT',
     })
   }
 

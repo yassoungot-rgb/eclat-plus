@@ -30,7 +30,6 @@ export async function scrubPlaintextPasswords() {
 
 export async function seedIfEmpty() {
   if (seeded) return
-  seeded = true
 
   const accessCount = Number((await sqlOne<{ c: string | number }>('SELECT COUNT(*)::int AS c FROM role_access'))?.c || 0)
   const productCount = Number((await sqlOne<{ c: string | number }>('SELECT COUNT(*)::int AS c FROM products'))?.c || 0)
@@ -87,4 +86,5 @@ export async function seedIfEmpty() {
       await q('INSERT INTO meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', ['sale_sequence', '1'])
     }
   })
+  seeded = true
 }

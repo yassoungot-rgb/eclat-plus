@@ -3,26 +3,44 @@ import pg from 'pg'
 import { EMBEDDED_MIGRATIONS } from './migrations-data'
 import { pgConnectionConfig } from './pg-config'
 
-const databaseUrl = process.env.DATABASE_URL?.trim() ?? ''
 /** Local-only escape hatch — never enable on public hosts. */
-const allowPglite =
-  process.env.ALLOW_PGLITE === '1' || process.env.ALLOW_PGLITE === 'true'
+function allowPglite(): boolean {
+  const v = process.env['ALLOW_PGLITE']
+  return v === '1' || v === 'true'
+}
+
+/** Read at call time so Next.js does not bake an empty build-time value. */
+export function getDatabaseUrl(): string {
+  return (process.env['DATABASE_URL'] ?? '').trim()
+}
+
 let pool: pg.Pool | undefined
+let poolUrl: string | undefined
 let local: Promise<PGlite> | undefined
 let ready: Promise<void> | undefined
 
 export type SqlFn = <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>
 
 function requireDatabaseUrlOrPglite(): void {
-  if (databaseUrl !== '') return
-  if (allowPglite) return
+  if (getDatabaseUrl() !== '') return
+  if (allowPglite()) return
   throw new Error(
     'DATABASE_URL is required. Set ALLOW_PGLITE=1 only for local development without Postgres.',
   )
 }
 
 function getPool(): pg.Pool {
-  pool ??= new pg.Pool({ ...pgConnectionConfig(databaseUrl), max: 5 })
+  const url = getDatabaseUrl()
+  if (!url) {
+    throw new Error('DATABASE_URL is required for pooled Postgres access.')
+  }
+  if (!pool || poolUrl !== url) {
+    if (pool) {
+      void pool.end().catch(() => undefined)
+    }
+    pool = new pg.Pool({ ...pgConnectionConfig(url), max: 5 })
+    poolUrl = url
+  }
   return pool
 }
 
@@ -38,7 +56,8 @@ export async function ensureDb(): Promise<void> {
   if (!ready) {
     ready = (async () => {
       requireDatabaseUrlOrPglite()
-      if (databaseUrl !== '') {
+      const url = getDatabaseUrl()
+      if (url !== '') {
         getPool()
         // Verify the connection early so login fails clearly if DB is down.
         await getPool().query('select 1')
@@ -49,7 +68,10 @@ export async function ensureDb(): Promise<void> {
         throw error
       })
       await local
-    })()
+    })().catch((error: unknown) => {
+      ready = undefined
+      throw error
+    })
   }
   await ready
 }
@@ -60,7 +82,7 @@ export async function sql<T = Record<string, unknown>>(
 ): Promise<T[]> {
   await ensureDb()
   requireDatabaseUrlOrPglite()
-  if (databaseUrl !== '') {
+  if (getDatabaseUrl() !== '') {
     return (await getPool().query(text, params)).rows as T[]
   }
   local ??= startLocal().catch((error: unknown) => {
@@ -81,7 +103,7 @@ export async function sqlOne<T = Record<string, unknown>>(
 export async function withTransaction<T>(fn: (q: SqlFn) => Promise<T>): Promise<T> {
   await ensureDb()
   requireDatabaseUrlOrPglite()
-  if (databaseUrl !== '') {
+  if (getDatabaseUrl() !== '') {
     const client = await getPool().connect()
     try {
       await client.query('BEGIN')

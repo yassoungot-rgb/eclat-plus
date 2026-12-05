@@ -4,47 +4,88 @@ import pg from 'pg'
 function pgConnectionConfig(connectionString) {
   const url = connectionString.trim()
   const local = /localhost|127\.0\.0\.1/i.test(url) || url.includes('sslmode=disable')
+  let connection = url
+  if (!local) {
+    try {
+      const parsed = new URL(url)
+      const mode = (parsed.searchParams.get('sslmode') || '').toLowerCase()
+      if (!mode || mode === 'verify-full' || mode === 'verify-ca') {
+        parsed.searchParams.set('sslmode', 'require')
+        connection = parsed.toString()
+      }
+    } catch {
+      connection = url
+    }
+  }
   return {
-    connectionString: url,
+    connectionString: connection,
     ssl: local ? undefined : { rejectUnauthorized: false },
     connectionTimeoutMillis: 15_000,
   }
 }
 
-const url = process.env.DATABASE_URL?.trim() ?? ''
+function connectionCandidates() {
+  const pooled = (process.env.DATABASE_URL ?? '').trim()
+  const unpooled = (process.env.DATABASE_URL_UNPOOLED ?? '').trim()
+  const out = []
+  if (unpooled) out.push(unpooled)
+  if (pooled && pooled !== unpooled) out.push(pooled)
+  return out
+}
+
+const urls = connectionCandidates()
 const files = (await readdir('migrations').catch(() => [])).filter((f) => f.endsWith('.sql')).sort()
-if (url === '' || files.length === 0) {
+if (urls.length === 0 || files.length === 0) {
   console.log('migrate: nothing to do')
   process.exit(0)
 }
-const client = new pg.Client(
-  pgConnectionConfig(process.env.DATABASE_URL_UNPOOLED?.trim() || url),
-)
-await client.connect()
-try {
-  await client.query("set lock_timeout = '60s'")
-  await client.query('select pg_advisory_lock(7272741)')
-  await client.query(
-    'create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())',
-  )
-  const done = new Set((await client.query('select name from schema_migrations')).rows.map((r) => r.name))
-  for (const file of files.filter((f) => !done.has(f))) {
-    await client.query('begin')
-    try {
-      await client.query(await readFile(`migrations/${file}`, 'utf8'))
-      await client.query('insert into schema_migrations (name) values ($1)', [file])
-      await client.query('commit')
-      console.log(`migrate: applied ${file}`)
-    } catch (error) {
-      await client.query('rollback')
-      throw error
-    }
-  }
-} finally {
+
+let lastError
+let applied = false
+for (const connectionString of urls) {
+  const client = new pg.Client(pgConnectionConfig(connectionString))
   try {
-    await client.query('select pg_advisory_unlock(7272741)')
-  } catch {
-    /* ignore */
+    await client.connect()
+    try {
+      await client.query("set lock_timeout = '60s'")
+      await client.query('select pg_advisory_lock(7272741)')
+      try {
+        await client.query(
+          'create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())',
+        )
+        const done = new Set(
+          (await client.query('select name from schema_migrations')).rows.map((r) => r.name),
+        )
+        for (const file of files.filter((f) => !done.has(f))) {
+          await client.query('begin')
+          try {
+            await client.query(await readFile(`migrations/${file}`, 'utf8'))
+            await client.query('insert into schema_migrations (name) values ($1)', [file])
+            await client.query('commit')
+            console.log(`migrate: applied ${file}`)
+          } catch (error) {
+            await client.query('rollback')
+            throw error
+          }
+        }
+        applied = true
+      } finally {
+        try {
+          await client.query('select pg_advisory_unlock(7272741)')
+        } catch {
+          /* ignore */
+        }
+      }
+    } finally {
+      await client.end().catch(() => undefined)
+    }
+    break
+  } catch (error) {
+    lastError = error
+    await client.end().catch(() => undefined)
   }
-  await client.end()
+}
+if (!applied) {
+  console.error('migrate: failed', lastError)
+  process.exit(1)
 }
