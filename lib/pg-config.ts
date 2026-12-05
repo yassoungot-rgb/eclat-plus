@@ -20,33 +20,23 @@ function withRequireSslMode(url: string): string {
 
 /**
  * Connection strategies for hosted app Postgres.
- * Platform DATABASE_URL may already carry TLS settings; try the plain
- * connectionString first (apps-database skill), then SSL-relaxed variants.
+ * Prefer the platform URL as-is (apps-database skill). Optionally retry with
+ * sslmode=require — never disable certificate verification.
  */
 export function pgPoolConfigs(connectionString: string): PoolConfig[] {
   const url = connectionString.trim()
   const local = isLocalUrl(url)
   const configs: PoolConfig[] = [
-    // 1) Platform / skill default — let the URL drive SSL.
     { connectionString: url, max: 5, connectionTimeoutMillis: 15_000 },
   ]
 
   if (!local) {
     const requireUrl = withRequireSslMode(url)
-    // 2) Explicit relaxed TLS (common for managed Postgres without CA bundle).
-    configs.push({
-      connectionString: requireUrl,
-      max: 5,
-      connectionTimeoutMillis: 15_000,
-      ssl: { rejectUnauthorized: false },
-    })
-    // 3) Same TLS flag without rewriting sslmode in the URL.
     if (requireUrl !== url) {
       configs.push({
-        connectionString: url,
+        connectionString: requireUrl,
         max: 5,
         connectionTimeoutMillis: 15_000,
-        ssl: { rejectUnauthorized: false },
       })
     }
   }
@@ -54,12 +44,7 @@ export function pgPoolConfigs(connectionString: string): PoolConfig[] {
   return configs
 }
 
-/** Single-client config used by migrate scripts (first successful strategy). */
+/** Single-client config used by migrate helpers (first strategy). */
 export function pgConnectionConfig(connectionString: string): ConnectionConfig {
   return pgPoolConfigs(connectionString)[0] as ConnectionConfig
-}
-
-export function pgConnectionConfigRelaxed(connectionString: string): ConnectionConfig {
-  const all = pgPoolConfigs(connectionString)
-  return (all[1] || all[0]) as ConnectionConfig
 }
