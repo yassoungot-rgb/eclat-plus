@@ -91,6 +91,9 @@ export function Login() {
           required
           autoComplete="current-password"
         />
+        <p className="muted" style={{ margin: '-0.25rem 0 0', width: '100%', textAlign: 'right' }}>
+          <Link to="/mot-de-passe-oublie">Mot de passe oublié ?</Link>
+        </p>
         <button type="submit" className="btn btn-primary login-submit" disabled={busy}>
           {busy ? 'Connexion…' : 'Se connecter'}
         </button>

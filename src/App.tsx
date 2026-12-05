@@ -4,6 +4,7 @@ import { BoutiqueProvider } from './lib/store'
 import { Layout } from './components/Layout'
 import { Login } from './views/Login'
 import { Register } from './views/Register'
+import { ForgotPassword } from './views/ForgotPassword'
 import { Dashboard } from './views/Dashboard'
 import { Stock } from './views/Stock'
 import { Sales } from './views/Sales'
@@ -30,6 +31,7 @@ export default function App() {
     <Routes>
       <Route path="/connexion" element={<Login />} />
       <Route path="/inscription" element={<Register />} />
+      <Route path="/mot-de-passe-oublie" element={<ForgotPassword />} />
       <Route
         path="/"
         element={
