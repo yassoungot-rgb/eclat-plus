@@ -37,37 +37,74 @@ export function clearSession() {
   localStorage.removeItem(USER_KEY);
 }
 
+export function hasAnyRole(user: AuthUserDto | null, roles: string[]): boolean {
+  if (!user) return false;
+  return roles.some((r) => user.roles.includes(r as AuthUserDto['roles'][number]));
+}
+
+export function canManageCatalog(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'STOCK_MANAGER',
+  ]);
+}
+
+export function canAdjustStock(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, ['SUPER_ADMIN', 'ADMIN', 'STOCK_MANAGER']);
+}
+
+export function canReadCatalog(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'STOCK_MANAGER',
+    'SALES_AGENT',
+  ]);
+}
+
+async function throwApiError(res: Response): Promise<never> {
+  const body = (await res.json().catch(() => null)) as {
+    message?: string | string[];
+  } | null;
+  const message = Array.isArray(body?.message)
+    ? body.message.join(', ')
+    : body?.message || `Erreur HTTP ${res.status}`;
+  throw new Error(message);
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { token?: string | null } = {},
+): Promise<T> {
+  const { token, headers, ...rest } = options;
+  const res = await fetch(`${API_URL}${path}`, {
+    ...rest,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+  });
+  if (!res.ok) await throwApiError(res);
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
 export async function loginRequest(
   username: string,
   password: string,
 ): Promise<LoginResponse> {
-  const res = await fetch(`${API_URL}/auth/login`, {
+  return apiFetch<LoginResponse>('/auth/login', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   });
-
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as {
-      message?: string | string[];
-    } | null;
-    const message = Array.isArray(body?.message)
-      ? body.message.join(', ')
-      : body?.message || 'Connexion impossible';
-    throw new Error(message);
-  }
-
-  return (await res.json()) as LoginResponse;
 }
 
 export async function fetchMe(token: string): Promise<AuthUserDto> {
-  const res = await fetch(`${API_URL}/auth/me`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    throw new Error('Session expirée');
-  }
-  return (await res.json()) as AuthUserDto;
+  return apiFetch<AuthUserDto>('/auth/me', { token });
 }
 
 export async function logoutRequest(token: string): Promise<void> {
@@ -76,3 +113,56 @@ export async function logoutRequest(token: string): Promise<void> {
     headers: { Authorization: `Bearer ${token}` },
   }).catch(() => undefined);
 }
+
+export type Category = {
+  id: string;
+  name: string;
+  slug: string;
+  _count?: { products: number };
+};
+
+export type Brand = {
+  id: string;
+  name: string;
+  _count?: { products: number };
+};
+
+export type Product = {
+  id: string;
+  sku: string;
+  name: string;
+  description: string | null;
+  unit: string;
+  salePrice: number;
+  costPrice: number;
+  quantityOnHand: number;
+  quantityReserved: number;
+  quantityAvailable: number;
+  lowStockThreshold: number;
+  isActive: boolean;
+  isLowStock: boolean;
+  isOutOfStock: boolean;
+  categoryId: string | null;
+  brandId: string | null;
+  category?: { id: string; name: string; slug: string } | null;
+  brand?: { id: string; name: string } | null;
+};
+
+export type StockMovement = {
+  id: string;
+  productId: string;
+  type: string;
+  quantity: number;
+  previousOnHand: number;
+  newOnHand: number;
+  note: string | null;
+  createdAt: string;
+  product?: { id: string; sku: string; name: string };
+  createdBy?: { id: string; name: string; username: string } | null;
+};
+
+export type StockAlerts = {
+  lowStock: Product[];
+  outOfStock: Product[];
+  counts: { lowStock: number; outOfStock: number };
+};

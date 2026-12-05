@@ -1,7 +1,7 @@
 {
   "name": "eclat-plus",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "ECLAT-PLUS — gestion boutique cosmétique (Côte d'Ivoire)",
   "packageManager": "pnpm@10.33.4",
   "scripts": {
