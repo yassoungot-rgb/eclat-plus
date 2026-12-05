@@ -137,6 +137,33 @@ export function isCourierOnly(user: AuthUserDto | null): boolean {
   );
 }
 
+export function canReadFinance(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'ACCOUNTANT',
+  ]);
+}
+
+export function canWriteFinance(user: AuthUserDto | null): boolean {
+  return canReadFinance(user);
+}
+
+export function canCloseDay(user: AuthUserDto | null): boolean {
+  return canReadFinance(user);
+}
+
+export function canReadDashboard(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'ACCOUNTANT',
+    'SALES_AGENT',
+  ]);
+}
+
 async function throwApiError(res: Response): Promise<never> {
   const body = (await res.json().catch(() => null)) as {
     message?: string | string[];
@@ -353,4 +380,121 @@ export type DailyCourierReport = {
   deliveryFees: number;
   remitted: number;
   remainingToRemit: number;
+};
+
+export type ExpenseCategory = {
+  id: string;
+  name: string;
+  isActive: boolean;
+};
+
+export type Expense = {
+  id: string;
+  categoryId: string;
+  amount: number;
+  method: string;
+  description: string;
+  receiptUrl: string | null;
+  spentAt: string;
+  category?: ExpenseCategory;
+  createdBy?: { id: string; name: string; username: string };
+};
+
+export type FinancePayment = {
+  id: string;
+  orderId: string | null;
+  kind: string;
+  method: string;
+  amount: number;
+  status: string;
+  paidAt: string;
+  reference: string | null;
+  notes: string | null;
+  order?: {
+    id: string;
+    number: string;
+    total: number;
+    status: string;
+    paymentStatus: string;
+    source: string;
+  } | null;
+  recordedBy?: { id: string; name: string; username: string };
+};
+
+export type CashStatus = {
+  register: { id: string; name: string };
+  businessDate: string;
+  locked: boolean;
+  closingStatus: string | null;
+  A_openingBalance: number;
+  B_directReceipts: number;
+  C_remittances: number;
+  D_expenses: number;
+  E_expectedBalance: number;
+  sales: {
+    total: number;
+    bySource: Record<string, number>;
+    margin: number;
+    orderCount: number;
+  };
+  encaissements: {
+    saleReceipts: number;
+    remittances: number;
+    note: string;
+  };
+  unpaidOpenCount: number;
+};
+
+export type DailyClosing = {
+  id: string;
+  businessDate: string;
+  status: string;
+  openingBalance: number;
+  directReceipts: number;
+  remittances: number;
+  expensesTotal: number;
+  expectedBalance: number;
+  countedBalance: number | null;
+  variance: number | null;
+  notes: string | null;
+  closedAt: string | null;
+  breakdownJson?: unknown;
+  closedBy?: { id: string; name: string; username: string } | null;
+};
+
+export type DashboardData = {
+  period: { from: string; to: string };
+  ca: {
+    total: number;
+    bySource: Record<string, number>;
+    orderCount: number;
+  };
+  encaissements: { total: number; byMethod: Record<string, number> };
+  remittances: { total: number; doublesCa: boolean };
+  depenses: { total: number };
+  resultat: {
+    encaissementsMoinsDepenses: number;
+    caMoinsDepenses: number;
+  };
+  caisse: {
+    businessDate: string;
+    expectedBalance: number;
+    locked: boolean;
+    A: number;
+    B: number;
+    C: number;
+    D: number;
+    E: number;
+  };
+  commandes: { byStatus: Record<string, number>; unpaidOpen: number };
+  livraisons: { active: number };
+  stocks: { lowStock: number; outOfStock: number };
+  series: Array<{
+    date: string;
+    ca: number;
+    encaissements: number;
+    remittances: number;
+    depenses: number;
+  }>;
+  distinctions: Record<string, string>;
 };

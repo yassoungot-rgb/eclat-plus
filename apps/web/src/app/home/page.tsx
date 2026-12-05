@@ -9,6 +9,8 @@ import {
   canManageDeliveries,
   canReadCatalog,
   canReadCustomers,
+  canReadDashboard,
+  canReadFinance,
   canReadOrders,
   getStoredToken,
   getStoredUser,
@@ -39,7 +41,7 @@ export default function HomePage() {
           {BRAND_NAME}
         </h1>
         <p className="mt-2 text-[var(--brand-muted)]">
-          Catalogue, stocks, clients, commandes et livraisons — Phase 5
+          Catalogue, stocks, livraisons et finances — Phase 6
         </p>
       </header>
 
@@ -51,11 +53,27 @@ export default function HomePage() {
           </p>
 
           <div className="mt-6 flex flex-wrap gap-3 text-sm">
+            {canReadDashboard(user) && (
+              <Link
+                href="/dashboard"
+                className="rounded-xl bg-[var(--brand-rose-deep)] px-4 py-2 font-medium text-white transition hover:opacity-90"
+              >
+                Tableau de bord
+              </Link>
+            )}
+            {canReadFinance(user) && (
+              <Link
+                href="/finance"
+                className="rounded-xl border border-[rgba(44,36,32,0.15)] bg-white/80 px-4 py-2 font-medium"
+              >
+                Caisse
+              </Link>
+            )}
             {canReadCatalog(user) && (
               <>
                 <Link
                   href="/products"
-                  className="rounded-xl bg-[var(--brand-rose-deep)] px-4 py-2 font-medium text-white transition hover:opacity-90"
+                  className="rounded-xl border border-[rgba(44,36,32,0.15)] bg-white/80 px-4 py-2 font-medium"
                 >
                   Produits
                 </Link>

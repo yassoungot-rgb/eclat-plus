@@ -1,9 +1,10 @@
-// ECLAT-PLUS — schéma Prisma Phase 2–5
+// ECLAT-PLUS — schéma Prisma Phase 2–6
 // Base : docs/schema-prisma-draft.prisma (Phase 1) + décisions validées.
 // Montants : entiers FCFA (Int). Pas d'e-commerce.
 // Diffs vs draft : voir docs/schema-phase2-diffs.md
 // Phase 4 : deliveryDistrict (quartier), tiktokLiveId optionnel sur Order.
 // Phase 5 : remittanceRequestedAt sur DeliveryPayment (déclaration livreur → confirmation admin).
+// Phase 6 : PaymentMethod.OTHER ; Expense.receiptUrl (pièce justificative).
 
 generator client {
   provider = "prisma-client-js"
@@ -43,6 +44,7 @@ enum PaymentMethod {
   MTN_MONEY
   MOOV_MONEY
   BANK_TRANSFER
+  OTHER
 }
 
 enum PaymentStatus {
@@ -544,6 +546,8 @@ model Expense {
   amount       Int
   method       PaymentMethod @default(CASH)
   description  String
+  /// Pièce justificative optionnelle (URL ou chemin fichier)
+  receiptUrl   String?
   spentAt      DateTime @default(now())
   createdById  String
   cashTxId     String?

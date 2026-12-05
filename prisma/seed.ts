@@ -719,7 +719,7 @@ async function seedCustomersAndOrders(superAdminId: string) {
 }
 
 async function main() {
-  console.log('🌱 Seed ECLAT-PLUS Phase 5…');
+  console.log('🌱 Seed ECLAT-PLUS Phase 6…');
 
   for (const role of ROLES) {
     await prisma.role.upsert({
@@ -838,6 +838,25 @@ async function main() {
     update: { isActive: true },
   });
 
+  const expenseCategories = [
+    'Achats',
+    'Transport',
+    'Livraison',
+    'Salaires',
+    'Loyer',
+    'Électricité',
+    'Eau',
+    'Communication',
+    'Autres',
+  ];
+  for (const name of expenseCategories) {
+    await prisma.expenseCategory.upsert({
+      where: { name },
+      create: { name, isActive: true },
+      update: { isActive: true },
+    });
+  }
+
   const settings: Array<{ key: string; valueJson: unknown }> = [
     { key: 'store.name', valueJson: 'ECLAT-PLUS' },
     { key: 'store.timezone', valueJson: 'Africa/Abidjan' },
@@ -865,8 +884,8 @@ async function main() {
   console.log('   Agent commercial : vendeur (voir .env.example)');
   console.log('   Livreurs : livreur / livreur2');
   console.log('   Gérant : gerant · Comptable : comptable');
-  console.log('   Catalogue + clients / commandes / livraisons démo Phase 5');
-  console.log('   Caisse : Caisse principale');
+  console.log('   Catalogue + clients / commandes / livraisons démo Phase 5–6');
+  console.log('   Caisse : Caisse principale · catégories dépenses Phase 6');
 }
 
 main()
