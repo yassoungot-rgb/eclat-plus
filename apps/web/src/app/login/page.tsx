@@ -9,8 +9,45 @@ import {
   persistSession,
 } from '@/lib/api';
 
+/** Modes d’accès démo (page de garde) — credentials alignés sur le seed local. */
+const ACCESS_MODES = [
+  {
+    id: 'superadmin',
+    label: 'Super Admin',
+    username: 'Yass2',
+    password: 'Yass@76660845',
+  },
+  {
+    id: 'admin',
+    label: 'Admin',
+    username: 'admin',
+    password: 'admin123',
+  },
+  {
+    id: 'livreur',
+    label: 'Livreur',
+    username: 'livreur',
+    password: 'livreur123',
+  },
+  {
+    id: 'caissiere',
+    label: 'Caissière',
+    username: 'vendeur',
+    password: 'vendeur123',
+  },
+  {
+    id: 'gerant',
+    label: 'Gérant',
+    username: 'gerant',
+    password: 'gerant123',
+  },
+] as const;
+
+type AccessModeId = (typeof ACCESS_MODES)[number]['id'] | '';
+
 export default function LoginPage() {
   const router = useRouter();
+  const [accessMode, setAccessMode] = useState<AccessModeId>('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -21,6 +58,16 @@ export default function LoginPage() {
       router.replace('/home');
     }
   }, [router]);
+
+  function onAccessModeChange(modeId: AccessModeId) {
+    setAccessMode(modeId);
+    setError(null);
+    if (!modeId) return;
+    const mode = ACCESS_MODES.find((m) => m.id === modeId);
+    if (!mode) return;
+    setUsername(mode.username);
+    setPassword(mode.password);
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -68,11 +115,31 @@ export default function LoginPage() {
           className="rounded-2xl border border-[rgba(201,123,132,0.25)] bg-white/70 p-6 shadow-[0_20px_60px_rgba(44,36,32,0.08)] backdrop-blur-md"
         >
           <label className="mb-4 block">
+            <span className="mb-1.5 block text-sm font-medium">Mode d’accès</span>
+            <select
+              className="w-full rounded-xl border border-[rgba(44,36,32,0.12)] bg-white px-3 py-2.5 outline-none ring-[var(--brand-gold)] transition focus:ring-2"
+              value={accessMode}
+              onChange={(e) => onAccessModeChange(e.target.value as AccessModeId)}
+              aria-label="Mode d’accès"
+            >
+              <option value="">Choisir un mode…</option>
+              {ACCESS_MODES.map((mode) => (
+                <option key={mode.id} value={mode.id}>
+                  {mode.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="mb-4 block">
             <span className="mb-1.5 block text-sm font-medium">Identifiant</span>
             <input
               className="w-full rounded-xl border border-[rgba(44,36,32,0.12)] bg-white px-3 py-2.5 outline-none ring-[var(--brand-gold)] transition focus:ring-2"
               value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              onChange={(e) => {
+                setUsername(e.target.value);
+                setAccessMode('');
+              }}
               autoComplete="username"
               required
             />
@@ -84,7 +151,10 @@ export default function LoginPage() {
               type="password"
               className="w-full rounded-xl border border-[rgba(44,36,32,0.12)] bg-white px-3 py-2.5 outline-none ring-[var(--brand-gold)] transition focus:ring-2"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setAccessMode('');
+              }}
               autoComplete="current-password"
               required
             />
