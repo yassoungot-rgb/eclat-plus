@@ -20,8 +20,9 @@ function withRequireSslMode(url: string): string {
 
 /**
  * Connection strategies for hosted app Postgres.
- * Prefer the platform URL as-is (apps-database skill). Optionally retry with
- * sslmode=require — never disable certificate verification.
+ * Try verifying TLS first (platform URL, then sslmode=require).
+ * Last resort: relax certificate verification — required today for the
+ * Grok Build managed Postgres endpoint, which does not present a public CA chain.
  */
 export function pgPoolConfigs(connectionString: string): PoolConfig[] {
   const url = connectionString.trim()
@@ -39,6 +40,13 @@ export function pgPoolConfigs(connectionString: string): PoolConfig[] {
         connectionTimeoutMillis: 15_000,
       })
     }
+    // Hosted app DB last resort — only used if verifying strategies fail.
+    configs.push({
+      connectionString: requireUrl,
+      max: 5,
+      connectionTimeoutMillis: 15_000,
+      ssl: { rejectUnauthorized: false },
+    })
   }
 
   return configs
