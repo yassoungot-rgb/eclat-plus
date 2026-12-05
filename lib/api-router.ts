@@ -11,6 +11,10 @@ const LOGIN_MAX = 20
 /** Stricter throttle for public self-signup (resource exhaustion). */
 const REGISTER_WINDOW_MS = 60 * 60 * 1000
 const REGISTER_MAX = 5
+/** Throttle public forgot-password requests. */
+const FORGOT_WINDOW_MS = 60 * 60 * 1000
+const FORGOT_MAX = 5
+const PASSWORD_RESET_TTL_MS = 24 * 60 * 60 * 1000
 
 const CORS_ORIGINS = (
   process.env.CORS_ORIGINS ||
@@ -163,8 +167,22 @@ async function rateLimitRegister(request: Request, username: string): Promise<Re
   return null
 }
 
+/** IP + username throttle for forgot-password. */
+async function rateLimitForgot(request: Request, username: string): Promise<Response | null> {
+  const nowMs = Date.now()
+  const keys = [`forgot:${clientKey(request)}`, `forgot:user:${username || '_'}`]
+  for (const key of keys) {
+    const ok = await bumpAttempt(key, nowMs, FORGOT_WINDOW_MS, FORGOT_MAX)
+    if (!ok) return json(429, { error: 'Trop de demandes. Réessayez plus tard.' })
+  }
+  return null
+}
+
 const REGISTER_PENDING_MESSAGE =
   'Demande enregistrée. Un gérant ou Super Admin doit activer votre compte avant la connexion.'
+
+const FORGOT_PENDING_MESSAGE =
+  'Si un compte existe pour cet identifiant, la demande a été enregistrée. Un gérant doit la valider avant la connexion avec le nouveau mot de passe.'
 
 async function nextSaleSequence(q: SqlFn = sql) {
   const rows = await q<{ value: string }>('SELECT value FROM meta WHERE key = $1', ['sale_sequence'])
@@ -610,6 +628,53 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         pending: true,
         message: REGISTER_PENDING_MESSAGE,
       })
+    }
+
+    // ——— Forgot password (public): queue a new password for admin/superadmin approval ———
+    if (method === 'POST' && pathname === '/api/auth/forgot-password') {
+      const body = (await readJsonBody(request)) as Record<string, unknown>
+      const username = String(body?.username || '')
+        .trim()
+        .toLowerCase()
+      const password = String(body?.password || '')
+      const confirm = String(body?.confirmPassword || body?.passwordConfirm || '')
+      const limited = await rateLimitForgot(request, username)
+      if (limited) {
+        const headers = new Headers(limited.headers)
+        securityHeaders(headers, origin)
+        return new Response(limited.body, { status: limited.status, headers })
+      }
+      if (!username || username.length < 3) {
+        return respond(400, { error: 'Identifiant : 3 caractères minimum.' })
+      }
+      if (password !== confirm) {
+        return respond(400, { error: 'Les mots de passe ne correspondent pas.' })
+      }
+      const policyError = validatePasswordPolicy(password)
+      if (policyError) return respond(400, { error: policyError })
+
+      const target = await sqlOne<{ id: string; role: string; active: number }>(
+        'SELECT id, role, active FROM users WHERE lower(username) = $1',
+        [username],
+      )
+      // Same public response whether the account exists or not — avoid enumeration.
+      if (!target || Number(target.active) !== 1) {
+        return respond(200, { pending: true, message: FORGOT_PENDING_MESSAGE })
+      }
+
+      const t = now()
+      const resetId = newId('pwr')
+      await sql(
+        `UPDATE password_resets SET status = 'rejected', resolved_at = $1, resolved_by = 'system'
+         WHERE user_id = $2 AND status = 'pending'`,
+        [t, target.id],
+      )
+      await sql(
+        `INSERT INTO password_resets (id, user_id, username, password_hash, status, created_at)
+         VALUES ($1, $2, $3, $4, 'pending', $5)`,
+        [resetId, target.id, username, hashPassword(password), t],
+      )
+      return respond(200, { pending: true, message: FORGOT_PENDING_MESSAGE })
     }
 
     const authHeader = request.headers.get('authorization')
@@ -1315,6 +1380,121 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         const denied = requireModule(authed, roleAccess, '/livreurs')
         if (denied) return withCors(denied, origin)
         await sql('DELETE FROM livreurs WHERE id = $1', [params.id])
+        return respond(200, { ok: true })
+      }
+    }
+
+    // ——— Password reset requests (admin / superadmin) ———
+    if (method === 'GET' && pathname === '/api/password-resets') {
+      const denied = requireRoles(authed, 'admin')
+      if (denied) return withCors(denied, origin)
+      const cutoff = new Date(Date.now() - PASSWORD_RESET_TTL_MS).toISOString()
+      await sql(
+        `UPDATE password_resets SET status = 'rejected', resolved_at = $1, resolved_by = 'system'
+         WHERE status = 'pending' AND created_at < $2`,
+        [now(), cutoff],
+      )
+      const rows = await sql<{
+        id: string
+        user_id: string
+        username: string
+        status: string
+        created_at: string
+        name: string
+        role: string
+      }>(
+        `SELECT r.id, r.user_id, r.username, r.status, r.created_at, u.name, u.role
+         FROM password_resets r
+         JOIN users u ON u.id = r.user_id
+         WHERE r.status = 'pending'
+         ORDER BY r.created_at ASC`,
+      )
+      return respond(200, {
+        resets: rows.map((r) => ({
+          id: r.id,
+          userId: r.user_id,
+          username: r.username,
+          name: r.name,
+          role: r.role,
+          createdAt: r.created_at,
+        })),
+      })
+    }
+
+    {
+      const approveParams = matchPath(pathname, '/api/password-resets/:id/approve')
+      if (approveParams && method === 'POST') {
+        const denied = requireRoles(authed, 'admin')
+        if (denied) return withCors(denied, origin)
+        const row = await sqlOne<{
+          id: string
+          user_id: string
+          password_hash: string
+          status: string
+          created_at: string
+        }>('SELECT * FROM password_resets WHERE id = $1', [approveParams.id])
+        if (!row || row.status !== 'pending') {
+          return respond(404, { error: 'Demande introuvable ou déjà traitée.' })
+        }
+        if (new Date(row.created_at).getTime() < Date.now() - PASSWORD_RESET_TTL_MS) {
+          await sql(
+            `UPDATE password_resets SET status = 'rejected', resolved_at = $1, resolved_by = 'system' WHERE id = $2`,
+            [now(), row.id],
+          )
+          return respond(400, { error: 'Cette demande a expiré. L’utilisateur doit en refaire une.' })
+        }
+        const target = await sqlOne<{ id: string; role: string; active: number }>(
+          'SELECT id, role, active FROM users WHERE id = $1',
+          [row.user_id],
+        )
+        if (!target || Number(target.active) !== 1) {
+          return respond(404, { error: 'Utilisateur introuvable ou inactif.' })
+        }
+        if (target.role === 'superadmin' && authed.role !== 'superadmin') {
+          return respond(403, { error: 'Seul un Super Admin peut valider la réinitialisation d’un Super Admin.' })
+        }
+        const t = now()
+        await withTransaction(async (q) => {
+          await q('UPDATE users SET password = $1, updated_at = $2 WHERE id = $3', [
+            row.password_hash,
+            t,
+            target.id,
+          ])
+          await q('DELETE FROM sessions WHERE user_id = $1', [target.id])
+          await q(
+            `UPDATE password_resets SET status = 'approved', resolved_at = $1, resolved_by = $2 WHERE id = $3`,
+            [t, authed.id, row.id],
+          )
+          await q(
+            `UPDATE password_resets SET status = 'rejected', resolved_at = $1, resolved_by = $2
+             WHERE user_id = $3 AND status = 'pending' AND id <> $4`,
+            [t, authed.id, target.id, row.id],
+          )
+        })
+        return respond(200, { ok: true })
+      }
+    }
+
+    {
+      const rejectParams = matchPath(pathname, '/api/password-resets/:id/reject')
+      if (rejectParams && method === 'POST') {
+        const denied = requireRoles(authed, 'admin')
+        if (denied) return withCors(denied, origin)
+        const row = await sqlOne<{ id: string; user_id: string; status: string }>(
+          'SELECT id, user_id, status FROM password_resets WHERE id = $1',
+          [rejectParams.id],
+        )
+        if (!row || row.status !== 'pending') {
+          return respond(404, { error: 'Demande introuvable ou déjà traitée.' })
+        }
+        const target = await sqlOne<{ role: string }>('SELECT role FROM users WHERE id = $1', [row.user_id])
+        if (target?.role === 'superadmin' && authed.role !== 'superadmin') {
+          return respond(403, { error: 'Seul un Super Admin peut refuser la réinitialisation d’un Super Admin.' })
+        }
+        await sql(
+          `UPDATE password_resets SET status = 'rejected', resolved_at = $1, resolved_by = $2 WHERE id = $3`,
+          [now(), authed.id, row.id],
+        )
         return respond(200, { ok: true })
       }
     }

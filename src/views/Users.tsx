@@ -1,6 +1,7 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { Plus, Shield } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { KeyRound, Plus, Shield } from 'lucide-react'
 import { PasswordField } from '../components/PasswordField'
+import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBoutique } from '../lib/store'
 import {
@@ -26,6 +27,15 @@ const emptyForm = {
   active: true,
 }
 
+type PendingReset = {
+  id: string
+  userId: string
+  username: string
+  name: string
+  role: UserRole
+  createdAt: string
+}
+
 export function Users() {
   const {
     user: currentUser,
@@ -44,6 +54,8 @@ export function Users() {
   const [editId, setEditId] = useState<string | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [toast, setToast] = useState<string | null>(null)
+  const [pendingResets, setPendingResets] = useState<PendingReset[]>([])
+  const [resetBusyId, setResetBusyId] = useState<string | null>(null)
 
   const assignableRoles = ALL_ROLES.filter((r) => r !== 'superadmin' || isSuperAdmin)
   const livreurOptions = useMemo(() => {
@@ -61,6 +73,32 @@ export function Users() {
   function flash(msg: string) {
     setToast(msg)
     window.setTimeout(() => setToast(null), 2500)
+  }
+
+  const loadPendingResets = useCallback(async () => {
+    try {
+      const res = await api<{ resets: PendingReset[] }>('/api/password-resets')
+      setPendingResets(res.resets || [])
+    } catch {
+      setPendingResets([])
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadPendingResets()
+  }, [loadPendingResets])
+
+  async function resolveReset(id: string, action: 'approve' | 'reject') {
+    setResetBusyId(id)
+    try {
+      await api(`/api/password-resets/${id}/${action}`, { method: 'POST' })
+      flash(action === 'approve' ? 'Mot de passe mis à jour.' : 'Demande refusée.')
+      await loadPendingResets()
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Action impossible.')
+    } finally {
+      setResetBusyId(null)
+    }
   }
 
   async function onSubmit(e: FormEvent) {
@@ -117,6 +155,62 @@ export function Users() {
           <Plus size={16} /> Nouvel utilisateur
         </button>
       </header>
+
+      {pendingResets.length > 0 && (
+        <section className="panel" style={{ marginBottom: '1rem' }}>
+          <div className="panel-header">
+            <h2 className="panel-title">
+              <KeyRound size={18} /> Réinitialisations en attente
+            </h2>
+          </div>
+          <p className="muted" style={{ marginTop: 0 }}>
+            Validez uniquement si vous avez confirmé l’identité de la personne (téléphone, en personne…).
+          </p>
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Nom</th>
+                  <th>Identifiant</th>
+                  <th>Rôle</th>
+                  <th>Demandé le</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {pendingResets.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.name}</td>
+                    <td>{r.username}</td>
+                    <td>{ROLE_LABELS[r.role] || r.role}</td>
+                    <td>{new Date(r.createdAt).toLocaleString('fr-FR')}</td>
+                    <td>
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={resetBusyId === r.id || (r.role === 'superadmin' && !isSuperAdmin)}
+                          onClick={() => void resolveReset(r.id, 'approve')}
+                        >
+                          Valider
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={resetBusyId === r.id || (r.role === 'superadmin' && !isSuperAdmin)}
+                          onClick={() => void resolveReset(r.id, 'reject')}
+                        >
+                          Refuser
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="panel">
         <div className="panel-header">
