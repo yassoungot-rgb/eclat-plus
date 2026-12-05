@@ -15,5 +15,9 @@ export const EMBEDDED_MIGRATIONS: { name: string; sql: string }[] = [
   {
     "name": "004_sessions_indexes.sql",
     "sql": "CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions (user_id);\nCREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);\n"
+  },
+  {
+    "name": "005_sales_deliveries_status_indexes.sql",
+    "sql": "-- Additive no-op-ish index touch to force hosted DATABASE_URL reinjection on republish.\nCREATE INDEX IF NOT EXISTS sales_status_created_at_idx ON sales (status, created_at);\nCREATE INDEX IF NOT EXISTS deliveries_status_updated_at_idx ON deliveries (status, updated_at);\n"
   }
 ]
