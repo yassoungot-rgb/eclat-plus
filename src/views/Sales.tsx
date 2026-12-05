@@ -24,6 +24,7 @@ export function Sales() {
   const { user } = useAuth()
   const { data, recordSale, cancelSale, activeLivreurs } = useBoutique()
   const isSuperAdmin = user?.role === 'superadmin'
+  const isCashier = user?.role === 'vendeur'
   const [lines, setLines] = useState([{ productId: '', quantity: 1 }])
   const [paymentMethod, setPaymentMethod] = useState<Sale['paymentMethod']>('espèces')
   const [reduction, setReduction] = useState(0)
@@ -91,7 +92,7 @@ export function Sales() {
     setReceiptSale(result.sale)
     flash(
       result.sale.status === 'en_attente'
-        ? `Vente ${result.sale.id} — hors CA jusqu’à « Livrée ».`
+        ? `Vente ${result.sale.id} — hors CA jusqu’à « Livré et payé ».`
         : `Vente ${result.sale.id} payée.`,
     )
     setLines([{ productId: '', quantity: 1 }])
@@ -112,7 +113,7 @@ export function Sales() {
         <div>
           <h1 className="page-title">Ventes</h1>
           <p className="page-subtitle">
-            Avec livraison : CA après statut « Livrée » (date de création de la vente)
+            Avec livraison : CA après statut « Livré et payé » (date de création de la vente)
           </p>
         </div>
       </header>
@@ -199,8 +200,17 @@ export function Sales() {
           </div>
 
           <label className="checkbox-row" style={{ marginTop: '1rem' }}>
-            <input type="checkbox" checked={withDelivery} onChange={(e) => setWithDelivery(e.target.checked)} />
-            Créer une livraison (vente en attente jusqu’à « Livrée »)
+            <input
+              type="checkbox"
+              checked={withDelivery}
+              onChange={(e) => {
+                const next = e.target.checked
+                setWithDelivery(next)
+                if (next) setPaymentMethod('payer_livraison')
+                else if (paymentMethod === 'payer_livraison') setPaymentMethod('espèces')
+              }}
+            />
+            Créer une livraison (vente en attente jusqu’à « Livré et payé »)
           </label>
 
           {withDelivery && (
@@ -281,9 +291,12 @@ export function Sales() {
                   </td>
                   <td>
                     <div className="row-actions">
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReceiptSale(s)}>
-                        <Receipt size={14} /> Reçu
-                      </button>
+                      {/* Caissière: no receipt on cancelled sales (cannot print / reopen as paid). */}
+                      {!(isCashier && s.status === 'annulée') && (
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReceiptSale(s)}>
+                          <Receipt size={14} /> Reçu
+                        </button>
+                      )}
                       {isSuperAdmin && s.status !== 'annulée' && (
                         <button
                           type="button"
@@ -311,13 +324,16 @@ export function Sales() {
       {cancelTarget && (
         <SuperAdminPasswordModal
           title={`Annuler ${cancelTarget.id}`}
-          message="Cette vente sera verrouillée (ligne rouge). Confirmez avec votre mot de passe Super Admin."
+          message="Cette vente sera verrouillée (ligne rouge) et les quantités seront remises en stock. Confirmez avec votre mot de passe Super Admin."
           confirmLabel="Annuler la vente"
           onCancel={() => setCancelTarget(null)}
           onConfirm={async (password) => {
             const r = await cancelSale(cancelTarget.id, password)
             if (!r.ok) throw new Error(r.error)
-            flash(`Vente ${cancelTarget.id} annulée et verrouillée.`)
+            const units = cancelTarget.items.reduce((sum, i) => sum + i.quantity, 0)
+            flash(
+              `Vente ${cancelTarget.id} annulée — ${units} article(s) remis en stock.`,
+            )
             setCancelTarget(null)
           }}
         />

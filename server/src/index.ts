@@ -76,7 +76,8 @@ app.use((_req, res, next) => {
   )
   next()
 })
-app.use(express.json({ limit: '8mb' }))
+// Keep in line with Next API JSON body cap (photos are clipped separately).
+app.use(express.json({ limit: '256kb' }))
 
 // Never serve runtime DB / credentials paths as static files.
 app.use(['/data', '/server', '/.runtime'], (_req, res) => {
@@ -462,6 +463,38 @@ app.get('/api/bootstrap', auth, (req, res) => {
   })
 })
 
+/** Change marker for live ventes/livraisons refresh across sessions. */
+app.get(
+  '/api/sync',
+  auth,
+  requireModule('/ventes', '/livraisons', '/rapports', '/stock'),
+  (_req, res) => {
+    const deliveries = db
+      .prepare(`SELECT COUNT(*) AS c, COALESCE(MAX(updated_at), '') AS t FROM deliveries`)
+      .get() as { c: number; t: string }
+    const sales = db
+      .prepare(
+        `SELECT COUNT(*) AS c,
+                COALESCE(MAX(COALESCE(cancelled_at, paid_at, created_at)), '') AS t
+         FROM sales`,
+      )
+      .get() as { c: number; t: string }
+    const products = db
+      .prepare(`SELECT COUNT(*) AS c, COALESCE(MAX(updated_at), '') AS t FROM products`)
+      .get() as { c: number; t: string }
+    const movements = db
+      .prepare(`SELECT COUNT(*) AS c, COALESCE(MAX(created_at), '') AS t FROM movements`)
+      .get() as { c: number; t: string }
+    const revision = [
+      `d:${deliveries?.c ?? 0}:${deliveries?.t || ''}`,
+      `s:${sales?.c ?? 0}:${sales?.t || ''}`,
+      `p:${products?.c ?? 0}:${products?.t || ''}`,
+      `m:${movements?.c ?? 0}:${movements?.t || ''}`,
+    ].join('|')
+    res.json({ revision })
+  },
+)
+
 app.get('/api/products', auth, requireModule('/stock', '/ventes', '/rapports'), (req, res) => {
   const user = reqUser(req)
   const includeCost =
@@ -475,18 +508,36 @@ app.get('/api/products', auth, requireModule('/stock', '/ventes', '/rapports'), 
   res.json({ products })
 })
 
-app.get('/api/sales', auth, requireModule('/ventes', '/rapports'), (_req, res) => {
-  const sales = (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[]).map(
-    mapSale,
+app.get('/api/sales', auth, requireModule('/ventes', '/rapports'), (req, res) => {
+  const user = reqUser(req)
+  const canSeeAll = user.role === 'admin' || user.role === 'superadmin'
+  const rows = (
+    canSeeAll
+      ? (db.prepare('SELECT * FROM sales ORDER BY created_at DESC').all() as Record<string, unknown>[])
+      : (db
+          .prepare('SELECT * FROM sales WHERE seller_id = ? ORDER BY created_at DESC')
+          .all(user.id) as Record<string, unknown>[])
   )
-  res.json({ sales })
+  res.json({ sales: rows.map(mapSale) })
 })
 
-app.get('/api/movements', auth, requireModule('/stock', '/rapports'), (_req, res) => {
-  const movements = (
-    db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[]
-  ).map(mapMovement)
-  res.json({ movements })
+app.get('/api/movements', auth, requireModule('/stock', '/rapports'), (req, res) => {
+  const user = reqUser(req)
+  const canSeeAll =
+    user.role === 'admin' || user.role === 'superadmin' || user.role === 'magasinier'
+  const rows = (
+    canSeeAll
+      ? (db.prepare('SELECT * FROM movements ORDER BY created_at DESC').all() as Record<string, unknown>[])
+      : (db
+          .prepare(
+            `SELECT m.* FROM movements m
+             INNER JOIN sales s ON s.id = m.related_sale_id
+             WHERE s.seller_id = ?
+             ORDER BY m.created_at DESC`,
+          )
+          .all(user.id) as Record<string, unknown>[])
+  )
+  res.json({ movements: rows.map(mapMovement) })
 })
 
 function loadDeliveriesForViewer(user: { id: string; role: string; livreurId?: string | null }) {
@@ -805,6 +856,18 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
   if (!allowed.includes(status)) return res.status(400).json({ error: 'Statut invalide.' })
 
   const previousStatus = String(delivery.status || '')
+  if (user.role === 'livreur') {
+    if (previousStatus === 'livrée' || previousStatus === 'annulée') {
+      return res.status(403).json({
+        error: 'Cette livraison est déjà validée et ne peut plus être modifiée.',
+      })
+    }
+    if (status !== 'livrée') {
+      return res.status(403).json({
+        error: 'Le livreur ne peut valider que le statut « Livré et payé ».',
+      })
+    }
+  }
   if (previousStatus === 'annulée' && status !== 'annulée') {
     if (user.role !== 'superadmin') {
       return res.status(403).json({
@@ -821,10 +884,34 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
 
   const t = now()
   let cancelledSaleId: string | undefined
+  let paidSaleId: string | undefined
   const tx = db.transaction(() => {
-    db.prepare(
-      `UPDATE deliveries SET status=?, updated_at=?, delivered_at=CASE WHEN ?='livrée' THEN ? ELSE delivered_at END WHERE id=?`,
-    ).run(status, t, status, t, delivery.id)
+    if (status === 'livrée') {
+      db.prepare(
+        `UPDATE deliveries SET status=?, updated_at=?,
+         delivered_at=CASE WHEN delivered_at IS NULL OR delivered_at = '' THEN ? ELSE delivered_at END,
+         payment_confirmed_at=COALESCE(payment_confirmed_at, ?),
+         payment_confirmed_by_id=COALESCE(payment_confirmed_by_id, ?),
+         payment_confirmed_by_name=COALESCE(payment_confirmed_by_name, ?)
+         WHERE id=?`,
+      ).run(status, t, t, t, user.id, user.name, delivery.id)
+      const saleId = delivery.sale_id ? String(delivery.sale_id) : ''
+      if (saleId) {
+        const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(saleId) as
+          | Record<string, unknown>
+          | undefined
+        if (sale && String(sale.status) === 'en_attente') {
+          db.prepare(
+            `UPDATE sales SET status='payée', paid_at=?, paid_by_id=?, paid_by_name=? WHERE id=?`,
+          ).run(t, user.id, user.name, sale.id)
+          paidSaleId = String(sale.id)
+        }
+      }
+    } else {
+      db.prepare(
+        `UPDATE deliveries SET status=?, updated_at=?, delivered_at=CASE WHEN ?='livrée' THEN ? ELSE delivered_at END WHERE id=?`,
+      ).run(status, t, status, t, delivery.id)
+    }
 
     if (status === 'annulée' && previousStatus !== 'annulée') {
       const saleId = delivery.sale_id ? String(delivery.sale_id) : ''
@@ -902,12 +989,13 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
   })
   tx()
 
+  const linkedSaleId = cancelledSaleId || paidSaleId
   res.json({
     delivery: mapDelivery(
       db.prepare('SELECT * FROM deliveries WHERE id = ?').get(delivery.id) as Record<string, unknown>,
     ),
-    sale: cancelledSaleId
-      ? mapSale(db.prepare('SELECT * FROM sales WHERE id = ?').get(cancelledSaleId) as Record<string, unknown>)
+    sale: linkedSaleId
+      ? mapSale(db.prepare('SELECT * FROM sales WHERE id = ?').get(linkedSaleId) as Record<string, unknown>)
       : undefined,
   })
 })
