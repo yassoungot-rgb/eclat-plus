@@ -18,9 +18,10 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Content-Security-Policy',
+            // No 'unsafe-eval'. 'unsafe-inline' kept for Next.js inline bootstrapping only.
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+              "script-src 'self' 'unsafe-inline'",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
@@ -28,6 +29,7 @@ const nextConfig: NextConfig = {
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",
+              "object-src 'none'",
             ].join('; '),
           },
         ],
