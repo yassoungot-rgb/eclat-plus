@@ -49,6 +49,9 @@ interface BoutiqueStore {
     id: string,
     status: DeliveryStatus,
   ) => Promise<{ ok: true; delivery: Delivery } | { ok: false; error: string }>
+  confirmDeliveryPayment: (
+    id: string,
+  ) => Promise<{ ok: true; delivery: Delivery } | { ok: false; error: string }>
   addDelivery: (input: {
     customerName: string
     customerPhone: string
@@ -159,6 +162,17 @@ export function BoutiqueProvider({ children }: { children: ReactNode }) {
           const res = await api<{ delivery: Delivery }>(`/api/deliveries/${id}/status`, {
             method: 'PATCH',
             json: { status },
+          })
+          await refresh()
+          return { ok: true as const, delivery: res.delivery }
+        } catch (e) {
+          return { ok: false as const, error: e instanceof Error ? e.message : 'Erreur.' }
+        }
+      },
+      confirmDeliveryPayment: async (id) => {
+        try {
+          const res = await api<{ delivery: Delivery }>(`/api/deliveries/${id}/confirm-payment`, {
+            method: 'POST',
           })
           await refresh()
           return { ok: true as const, delivery: res.delivery }

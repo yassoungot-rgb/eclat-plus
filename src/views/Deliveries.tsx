@@ -23,10 +23,12 @@ const statuses = Object.keys(DELIVERY_STATUS_LABELS) as DeliveryStatus[]
 
 export function Deliveries() {
   const { user } = useAuth()
-  const { data, addDelivery, updateDeliveryStatus, activeLivreurs } = useBoutique()
+  const { data, addDelivery, updateDeliveryStatus, confirmDeliveryPayment, activeLivreurs } =
+    useBoutique()
   const isLivreur = user?.role === 'livreur'
   const canEditStatus =
     user?.role === 'livreur' || user?.role === 'admin' || user?.role === 'superadmin'
+  const canConfirmPayment = canEditStatus
   const [filter, setFilter] = useState<DeliveryStatus | 'all'>('all')
   const [showForm, setShowForm] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -81,8 +83,8 @@ export function Deliveries() {
           <h1 className="page-title">Livraisons</h1>
           <p className="page-subtitle">
             {isLivreur
-              ? 'Vos courses — « Livrée » valide le paiement et le CA'
-              : 'Suivi ECLAT PLUS · « Livrée » = vente payée (CA date de vente)'}
+              ? 'Vos courses — confirmez le paiement COD séparément du statut'
+              : 'Suivi ECLAT PLUS · paiement COD confirmé explicitement (pas via le seul statut)'}
           </p>
         </div>
         {!isLivreur && (
@@ -137,52 +139,58 @@ export function Deliveries() {
                       <td className="strong">{formatMoney(d.total)}</td>
                       <td>
                         {canEditStatus ? (
-                          <>
-                            <select
-                              className="status-select"
-                              value={d.status}
-                              onChange={async (e) => {
-                                const status = e.target.value as DeliveryStatus
-                                const r = await updateDeliveryStatus(d.id, status)
-                                if (r.ok === false) {
-                                  flash(r.error)
-                                  return
-                                }
-                                flash(
-                                  status === 'livrée' && awaiting
-                                    ? `Livrée — vente ${sale!.id} payée (CA à la date de la vente).`
-                                    : 'Statut mis à jour.',
-                                )
-                              }}
-                            >
-                              {statuses.map((s) => (
-                                <option key={s} value={s}>
-                                  {DELIVERY_STATUS_LABELS[s]}
-                                </option>
-                              ))}
-                            </select>
-                            {awaiting && (
-                              <div className="muted" style={{ fontSize: '0.75rem', marginTop: 4 }}>
-                                Passez en « Livrée » pour valider le paiement
-                              </div>
-                            )}
-                          </>
+                          <select
+                            className="status-select"
+                            value={d.status}
+                            onChange={async (e) => {
+                              const status = e.target.value as DeliveryStatus
+                              const r = await updateDeliveryStatus(d.id, status)
+                              if (r.ok === false) {
+                                flash(r.error)
+                                return
+                              }
+                              flash('Statut mis à jour.')
+                            }}
+                          >
+                            {statuses.map((s) => (
+                              <option key={s} value={s}>
+                                {DELIVERY_STATUS_LABELS[s]}
+                              </option>
+                            ))}
+                          </select>
                         ) : (
+                          <span className="badge badge-info">{DELIVERY_STATUS_LABELS[d.status]}</span>
+                        )}
+                      </td>
+                      <td>
+                        {sale ? (
                           <>
-                            <span className="badge badge-info">{DELIVERY_STATUS_LABELS[d.status]}</span>
-                            {awaiting && (
+                            <span className={`badge ${saleStatusBadgeClass(sale.status)}`}>
+                              {SALE_STATUS_LABELS[sale.status]}
+                            </span>
+                            {awaiting && canConfirmPayment && (
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                style={{ marginTop: 6, display: 'block' }}
+                                onClick={async () => {
+                                  const r = await confirmDeliveryPayment(d.id)
+                                  if (r.ok === false) {
+                                    flash(r.error)
+                                    return
+                                  }
+                                  flash(`Paiement confirmé — vente ${sale.id} payée.`)
+                                }}
+                              >
+                                Confirmer paiement
+                              </button>
+                            )}
+                            {awaiting && !canConfirmPayment && (
                               <div className="muted" style={{ fontSize: '0.75rem', marginTop: 4 }}>
                                 Paiement à confirmer par le livreur ou un gérant
                               </div>
                             )}
                           </>
-                        )}
-                      </td>
-                      <td>
-                        {sale ? (
-                          <span className={`badge ${saleStatusBadgeClass(sale.status)}`}>
-                            {SALE_STATUS_LABELS[sale.status]}
-                          </span>
                         ) : (
                           <span className="muted">Sans vente</span>
                         )}

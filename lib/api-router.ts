@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { bootstrapAdminFromEnv } from './bootstrap'
 import { ensureDb, sql, sqlOne, withTransaction, type SqlFn } from './db'
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './passwords'
@@ -118,7 +118,11 @@ function clientKey(request: Request) {
       .filter(Boolean)
     if (parts.length) return `ip:${parts[parts.length - 1]}`
   }
-  return 'ip:unknown'
+  // No shared ip:unknown bucket — shard by coarse client fingerprint when proxies omit IP.
+  const ua = request.headers.get('user-agent') || ''
+  const al = request.headers.get('accept-language') || ''
+  const fingerprint = createHash('sha256').update(`${ua}\n${al}`).digest('hex').slice(0, 16)
+  return `ip:anon:${fingerprint}`
 }
 
 async function bumpAttempt(
@@ -333,14 +337,14 @@ function mapLivreur(r: Record<string, unknown>) {
   }
 }
 
-/** List/picker fields only — no national ID, license docs, photos, or emergency PII. */
+/** List/picker fields only — no phone, national ID, license docs, photos, or emergency PII. */
 function mapLivreurSummary(r: Record<string, unknown>) {
   return {
     id: r.id,
     name: r.name,
     birthDate: '',
     residence: '',
-    contact1: r.contact1 || '',
+    contact1: '',
     contact2: '',
     idNumber: '',
     licenseNumber: '',
@@ -716,8 +720,14 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     if (method === 'GET' && pathname === '/api/products') {
       const denied = requireModule(authed, roleAccess, '/stock', '/ventes', '/rapports')
       if (denied) return withCors(denied, origin)
+      // Supplier cost is inventory/management data — not for caisse (/rapports alone).
       const includeCost =
-        roleHasModule(authed.role, '/stock', roleAccess) || roleHasModule(authed.role, '/rapports', roleAccess)
+        authed.role === 'superadmin' ||
+        authed.role === 'admin' ||
+        authed.role === 'magasinier' ||
+        (authed.role !== 'vendeur' &&
+          authed.role !== 'livreur' &&
+          roleHasModule(authed.role, '/stock', roleAccess))
       const products = (await sql<Record<string, unknown>>('SELECT * FROM products ORDER BY name')).map((r) =>
         mapProductForRole(r, includeCost),
       )
@@ -1115,37 +1125,82 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         if (!allowed.includes(status)) return respond(400, { error: 'Statut invalide.' })
 
         const t = now()
-        await withTransaction(async (q) => {
-          await q(
-            `UPDATE deliveries SET status=$1, updated_at=$2, delivered_at=CASE WHEN $3='livrée' THEN $4 ELSE delivered_at END WHERE id=$5`,
-            [status, t, status, t, delivery.id],
-          )
-
-          // Auto-confirm COD only when an authorized actor marks the course delivered.
-          if (status === 'livrée' && delivery.sale_id) {
-            const saleRows = await q<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [
-              delivery.sale_id,
-            ])
-            const sale = saleRows[0]
-            if (sale && sale.status === 'en_attente') {
-              await q(`UPDATE sales SET status='payée', paid_at=$1, paid_by_id=$2, paid_by_name=$3 WHERE id=$4`, [
-                t,
-                authed.id,
-                authed.name,
-                sale.id,
-              ])
-              await q(
-                `UPDATE deliveries SET payment_confirmed_at=$1, payment_confirmed_by_id=$2, payment_confirmed_by_name=$3 WHERE id=$4`,
-                [t, authed.id, authed.name, delivery.id],
-              )
-            }
-          }
-        })
+        // Status alone never marks a sale as paid — COD confirmation is a separate action.
+        await sql(
+          `UPDATE deliveries SET status=$1, updated_at=$2, delivered_at=CASE WHEN $3='livrée' THEN $4 ELSE delivered_at END WHERE id=$5`,
+          [status, t, status, t, delivery.id],
+        )
 
         return respond(200, {
           delivery: mapDelivery(
             (await sqlOne<Record<string, unknown>>('SELECT * FROM deliveries WHERE id = $1', [delivery.id]))!,
           ),
+        })
+      }
+    }
+
+    {
+      const params = matchPath(pathname, '/api/deliveries/:id/confirm-payment')
+      if (params && method === 'POST') {
+        const denied = requireModule(authed, roleAccess, '/livraisons')
+        if (denied) return withCors(denied, origin)
+        const canConfirm =
+          authed.role === 'livreur' || authed.role === 'admin' || authed.role === 'superadmin'
+        if (!canConfirm) {
+          return respond(403, {
+            error: 'Seul le livreur affecté ou un gérant peut confirmer le paiement d’une livraison.',
+          })
+        }
+        const delivery = await sqlOne<Record<string, unknown>>('SELECT * FROM deliveries WHERE id = $1', [
+          params.id,
+        ])
+        if (!delivery) return respond(404, { error: 'Livraison introuvable.' })
+        if (authed.role === 'livreur') {
+          if (!authed.livreurId || delivery.carrier_id !== authed.livreurId) {
+            return respond(403, { error: 'Cette livraison ne vous est pas affectée.' })
+          }
+        }
+        if (!delivery.sale_id) {
+          return respond(400, { error: 'Cette livraison n’est liée à aucune vente.' })
+        }
+        if (delivery.status === 'annulée') {
+          return respond(400, { error: 'Impossible de confirmer le paiement d’une livraison annulée.' })
+        }
+        const t = now()
+        let updatedSale: Record<string, unknown> | undefined
+        await withTransaction(async (q) => {
+          const saleRows = await q<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [
+            delivery.sale_id,
+          ])
+          const sale = saleRows[0]
+          if (!sale) throw Object.assign(new Error('Vente introuvable.'), { status: 404 })
+          if (sale.status === 'annulée') {
+            throw Object.assign(new Error('Cette vente est annulée.'), { status: 400 })
+          }
+          if (sale.status === 'en_attente') {
+            await q(`UPDATE sales SET status='payée', paid_at=$1, paid_by_id=$2, paid_by_name=$3 WHERE id=$4`, [
+              t,
+              authed.id,
+              authed.name,
+              sale.id,
+            ])
+          }
+          await q(
+            `UPDATE deliveries SET payment_confirmed_at=$1, payment_confirmed_by_id=$2, payment_confirmed_by_name=$3,
+             status=CASE WHEN status='en_préparation' OR status='expédiée' OR status='en_transit' THEN 'livrée' ELSE status END,
+             delivered_at=CASE WHEN delivered_at IS NULL OR delivered_at = '' THEN $1 ELSE delivered_at END,
+             updated_at=$1 WHERE id=$4`,
+            [t, authed.id, authed.name, delivery.id],
+          )
+          updatedSale = (
+            await q<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [delivery.sale_id])
+          )[0]
+        })
+        return respond(200, {
+          delivery: mapDelivery(
+            (await sqlOne<Record<string, unknown>>('SELECT * FROM deliveries WHERE id = $1', [delivery.id]))!,
+          ),
+          sale: updatedSale ? mapSale(updatedSale) : undefined,
         })
       }
     }
