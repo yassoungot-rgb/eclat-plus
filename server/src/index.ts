@@ -436,7 +436,11 @@ app.get('/api/bootstrap', auth, (req, res) => {
 
 app.get('/api/products', auth, requireModule('/stock', '/ventes', '/rapports'), (req, res) => {
   const user = reqUser(req)
-  const includeCost = roleHasModule(user.role, '/stock') || roleHasModule(user.role, '/rapports')
+  const includeCost =
+    user.role === 'superadmin' ||
+    user.role === 'admin' ||
+    user.role === 'magasinier' ||
+    (user.role !== 'vendeur' && user.role !== 'livreur' && roleHasModule(user.role, '/stock'))
   const products = (db.prepare('SELECT * FROM products ORDER BY name').all() as Record<string, unknown>[]).map(
     (r) => mapProductForRole(r, includeCost),
   )
@@ -728,6 +732,12 @@ app.post('/api/sales/:id/cancel', auth, requireRoles('superadmin'), (req, res) =
 
 app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req, res) => {
   const user = reqUser(req)
+  const canManageStatus = user.role === 'livreur' || user.role === 'admin' || user.role === 'superadmin'
+  if (!canManageStatus) {
+    return res.status(403).json({
+      error: 'Seul le livreur affecté ou un gérant peut modifier le statut d’une livraison.',
+    })
+  }
   const delivery = db.prepare('SELECT * FROM deliveries WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined
@@ -744,31 +754,72 @@ app.patch('/api/deliveries/:id/status', auth, requireModule('/livraisons'), (req
   if (!allowed.includes(status)) return res.status(400).json({ error: 'Statut invalide.' })
 
   const t = now()
-  const tx = db.transaction(() => {
-    db.prepare(
-      `UPDATE deliveries SET status=?, updated_at=?, delivered_at=CASE WHEN ?='livrée' THEN ? ELSE delivered_at END WHERE id=?`,
-    ).run(status, t, status, t, delivery.id)
-
-    if (status === 'livrée' && delivery.sale_id) {
-      const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(delivery.sale_id) as
-        | Record<string, unknown>
-        | undefined
-      if (sale && sale.status === 'en_attente') {
-        db.prepare(
-          `UPDATE sales SET status='payée', paid_at=?, paid_by_id=?, paid_by_name=? WHERE id=?`,
-        ).run(t, user.id, user.name, sale.id)
-        db.prepare(
-          `UPDATE deliveries SET payment_confirmed_at=?, payment_confirmed_by_id=?, payment_confirmed_by_name=? WHERE id=?`,
-        ).run(t, user.id, user.name, delivery.id)
-      }
-    }
-  })
-  tx()
+  // Status alone never marks a sale as paid — use confirm-payment.
+  db.prepare(
+    `UPDATE deliveries SET status=?, updated_at=?, delivered_at=CASE WHEN ?='livrée' THEN ? ELSE delivered_at END WHERE id=?`,
+  ).run(status, t, status, t, delivery.id)
 
   res.json({
     delivery: mapDelivery(
       db.prepare('SELECT * FROM deliveries WHERE id = ?').get(delivery.id) as Record<string, unknown>,
     ),
+  })
+})
+
+app.post('/api/deliveries/:id/confirm-payment', auth, requireModule('/livraisons'), (req, res) => {
+  const user = reqUser(req)
+  const canConfirm = user.role === 'livreur' || user.role === 'admin' || user.role === 'superadmin'
+  if (!canConfirm) {
+    return res.status(403).json({
+      error: 'Seul le livreur affecté ou un gérant peut confirmer le paiement d’une livraison.',
+    })
+  }
+  const delivery = db.prepare('SELECT * FROM deliveries WHERE id = ?').get(req.params.id) as
+    | Record<string, unknown>
+    | undefined
+  if (!delivery) return res.status(404).json({ error: 'Livraison introuvable.' })
+  if (user.role === 'livreur') {
+    if (!user.livreurId || delivery.carrier_id !== user.livreurId) {
+      return res.status(403).json({ error: 'Cette livraison ne vous est pas affectée.' })
+    }
+  }
+  if (!delivery.sale_id) return res.status(400).json({ error: 'Cette livraison n’est liée à aucune vente.' })
+  if (delivery.status === 'annulée') {
+    return res.status(400).json({ error: 'Impossible de confirmer le paiement d’une livraison annulée.' })
+  }
+  const t = now()
+  const tx = db.transaction(() => {
+    const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(delivery.sale_id) as
+      | Record<string, unknown>
+      | undefined
+    if (!sale) throw Object.assign(new Error('Vente introuvable.'), { status: 404 })
+    if (sale.status === 'annulée') throw Object.assign(new Error('Cette vente est annulée.'), { status: 400 })
+    if (sale.status === 'en_attente') {
+      db.prepare(
+        `UPDATE sales SET status='payée', paid_at=?, paid_by_id=?, paid_by_name=? WHERE id=?`,
+      ).run(t, user.id, user.name, sale.id)
+    }
+    db.prepare(
+      `UPDATE deliveries SET payment_confirmed_at=?, payment_confirmed_by_id=?, payment_confirmed_by_name=?,
+       status=CASE WHEN status IN ('en_préparation','expédiée','en_transit') THEN 'livrée' ELSE status END,
+       delivered_at=CASE WHEN delivered_at IS NULL OR delivered_at = '' THEN ? ELSE delivered_at END,
+       updated_at=? WHERE id=?`,
+    ).run(t, user.id, user.name, t, t, delivery.id)
+  })
+  try {
+    tx()
+  } catch (e) {
+    const status = (e as { status?: number })?.status
+    if (status === 404 || status === 400) {
+      return res.status(status).json({ error: (e as Error).message })
+    }
+    throw e
+  }
+  res.json({
+    delivery: mapDelivery(
+      db.prepare('SELECT * FROM deliveries WHERE id = ?').get(delivery.id) as Record<string, unknown>,
+    ),
+    sale: mapSale(db.prepare('SELECT * FROM sales WHERE id = ?').get(delivery.sale_id) as Record<string, unknown>),
   })
 })
 
@@ -869,14 +920,13 @@ app.post(
   })
 })
 
-app.get('/api/livreurs', auth, requireModule('/livreurs', '/ventes', '/livraisons'), (req, res) => {
-  const user = reqUser(req)
+app.get('/api/livreurs', auth, requireModule('/livreurs', '/ventes', '/livraisons'), (_req, res) => {
   const rows = db.prepare('SELECT * FROM livreurs ORDER BY name').all() as Record<string, unknown>[]
-  const full = roleHasModule(user.role, '/livreurs')
-  res.json({ livreurs: rows.map(full ? mapLivreur : mapLivreurSummary) })
+  // List never returns phones / ID docs / photos.
+  res.json({ livreurs: rows.map(mapLivreurSummary) })
 })
 
-app.post('/api/livreurs', auth, requireModule('/livreurs'), (req, res) => {
+app.post('/api/livreurs', auth, requireRoles('admin'), (req, res) => {
   const p = req.body || {}
   const t = now()
   const row = {
@@ -911,7 +961,7 @@ app.post('/api/livreurs', auth, requireModule('/livreurs'), (req, res) => {
   res.json({ livreur: mapLivreur(row) })
 })
 
-app.patch('/api/livreurs/:id', auth, requireModule('/livreurs'), (req, res) => {
+app.patch('/api/livreurs/:id', auth, requireRoles('admin'), (req, res) => {
   const existing = db.prepare('SELECT * FROM livreurs WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined
@@ -957,7 +1007,7 @@ app.patch('/api/livreurs/:id', auth, requireModule('/livreurs'), (req, res) => {
   res.json({ livreur: mapLivreur(next) })
 })
 
-app.delete('/api/livreurs/:id', auth, requireModule('/livreurs'), (req, res) => {
+app.delete('/api/livreurs/:id', auth, requireRoles('admin'), (req, res) => {
   db.prepare('DELETE FROM livreurs WHERE id = ?').run(req.params.id)
   res.json({ ok: true })
 })
