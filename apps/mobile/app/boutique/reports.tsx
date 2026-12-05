@@ -10,9 +10,16 @@ import {
   ScreenScroll,
   SectionTitle,
 } from '@/components/ui';
-import { apiFetch, type FinanceDashboard } from '@/lib/api';
+import {
+  apiFetch,
+  buildStockAlerts,
+  isCountedSale,
+  type Delivery,
+  type FinanceDashboard,
+  type Product,
+  type Sale,
+} from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { canReadReports } from '@/lib/permissions';
 import { colors } from '@/lib/theme';
 
 type PeriodId = 'day' | 'week' | 'month';
@@ -35,12 +42,15 @@ function rangeFor(period: PeriodId): { from: string; to: string } {
 }
 
 export default function ReportsScreen() {
-  const { token, user } = useAuth();
+  const { token, canAccess } = useAuth();
   const [period, setPeriod] = useState<PeriodId>('day');
   const [dash, setDash] = useState<FinanceDashboard | null>(null);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const allowed = canReadReports(user);
+  const allowed = canAccess('/rapports');
 
   const loadReport = useCallback(
     async (nextPeriod: PeriodId = period) => {
@@ -49,18 +59,46 @@ export default function ReportsScreen() {
       setError(null);
       try {
         const { from, to } = rangeFor(nextPeriod);
-        const res = await apiFetch<{ dashboard: FinanceDashboard }>(
-          `/finance/dashboard?from=${from}&to=${to}`,
-          { token },
-        );
-        setDash(res.dashboard);
+        const tasks: Promise<void>[] = [];
+        if (canAccess('/finances')) {
+          tasks.push(
+            apiFetch<{ dashboard: FinanceDashboard }>(
+              `/finance/dashboard?from=${from}&to=${to}`,
+              { token },
+            ).then((res) => setDash(res.dashboard)),
+          );
+        } else {
+          setDash(null);
+        }
+        if (canAccess('/ventes') || canAccess('/rapports')) {
+          tasks.push(
+            apiFetch<{ sales: Sale[] }>('/sales', { token }).then((r) =>
+              setSales(r.sales || []),
+            ),
+          );
+        }
+        if (canAccess('/stock')) {
+          tasks.push(
+            apiFetch<{ products: Product[] }>('/products', { token }).then((r) =>
+              setProducts(r.products || []),
+            ),
+          );
+        }
+        if (canAccess('/livraisons')) {
+          tasks.push(
+            apiFetch<{ deliveries: Delivery[] }>('/deliveries', { token }).then(
+              (r) => setDeliveries(r.deliveries || []),
+            ),
+          );
+        }
+        await Promise.all(tasks);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Erreur');
       } finally {
         setBusy(false);
       }
     },
-    [token, allowed, period],
+    [token, allowed, period, canAccess],
   );
 
   useFocusEffect(
@@ -69,14 +107,22 @@ export default function ReportsScreen() {
     }, [loadReport, period]),
   );
 
-  if (!allowed) {
-    return <Redirect href="/boutique" />;
-  }
+  if (!allowed) return <Redirect href="/boutique" />;
+
+  const { from, to } = rangeFor(period);
+  const periodSales = sales.filter((s) => {
+    const d = s.createdAt.slice(0, 10);
+    return d >= from && d <= to && isCountedSale(s);
+  });
+  const alerts = buildStockAlerts(products);
+  const openDeliveries = deliveries.filter(
+    (d) => !['livrée', 'non_livrée', 'annulée'].includes(d.status),
+  );
 
   return (
     <ScreenScroll>
-      <SectionTitle>Rapports (lecture)</SectionTitle>
-      <Muted>Exports PDF/Excel disponibles sur le web.</Muted>
+      <SectionTitle>Rapports</SectionTitle>
+      <Muted>Exports PDF/Excel sur le web uniquement.</Muted>
       <ErrorBox message={error} />
 
       <Text style={styles.label}>Période</Text>
@@ -109,17 +155,29 @@ export default function ReportsScreen() {
           { opacity: busy || pressed ? 0.7 : 1 },
         ]}
       >
-        <Text style={styles.loadText}>
-          {busy ? 'Chargement…' : 'Actualiser'}
-        </Text>
+        <Text style={styles.loadText}>{busy ? 'Chargement…' : 'Actualiser'}</Text>
       </Pressable>
+
+      <Card>
+        <Text style={styles.title}>Activité boutique</Text>
+        <Muted>
+          {from} → {to}
+        </Muted>
+        <RowBetween left="Ventes payées" right={String(periodSales.length)} />
+        <RowBetween
+          left="CA ventes"
+          right={formatFcfa(periodSales.reduce((s, x) => s + x.total, 0))}
+        />
+        <RowBetween
+          left="Alertes stock"
+          right={String(alerts.counts.lowStock + alerts.counts.outOfStock)}
+        />
+        <RowBetween left="Livraisons ouvertes" right={String(openDeliveries.length)} />
+      </Card>
 
       {dash ? (
         <Card>
-          <Text style={styles.title}>Bilan période</Text>
-          <Muted>
-            {dash.period.from} → {dash.period.to}
-          </Muted>
+          <Text style={styles.title}>Bilan finance</Text>
           <RowBetween left="CA" right={formatFcfa(dash.revenue)} />
           <RowBetween left="Dépenses" right={formatFcfa(dash.expenses)} />
           <RowBetween left="Achats" right={formatFcfa(dash.purchases)} />
@@ -128,12 +186,13 @@ export default function ReportsScreen() {
             left="Résultat estimé"
             right={formatFcfa(dash.estimatedResult)}
           />
-          <RowBetween
-            left="Trésorerie"
-            right={formatFcfa(dash.treasuryBalance)}
-          />
+          <RowBetween left="Trésorerie" right={formatFcfa(dash.treasuryBalance)} />
         </Card>
-      ) : null}
+      ) : (
+        <Muted>
+          Module finance non accessible pour ce rôle — stats boutique ci-dessus.
+        </Muted>
+      )}
     </ScreenScroll>
   );
 }
@@ -145,12 +204,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_600SemiBold',
     color: colors.ink,
   },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 8,
-  },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   chip: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -168,9 +222,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.ink,
   },
-  chipTextActive: {
-    color: colors.white,
-  },
+  chipTextActive: { color: colors.white },
   loadBtn: {
     marginVertical: 12,
     backgroundColor: colors.gold,
@@ -178,10 +230,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: 'center',
   },
-  loadText: {
-    fontFamily: 'Manrope_700Bold',
-    color: colors.white,
-  },
+  loadText: { fontFamily: 'Manrope_700Bold', color: colors.white },
   title: {
     fontFamily: 'Manrope_700Bold',
     fontSize: 16,

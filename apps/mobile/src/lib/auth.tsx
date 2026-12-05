@@ -13,6 +13,7 @@ import {
   logoutRequest,
   type GestUser,
 } from './api';
+import { canAccessWith } from './roles';
 import { sessionDelete, sessionGet, sessionSet } from './session-store';
 
 const TOKEN_KEY = 'eclat_plus_token';
@@ -26,6 +27,7 @@ type AuthContextValue = {
   login: (username: string, password: string) => Promise<GestUser>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
+  canAccess: (path: string) => boolean;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -56,17 +58,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!cancelled) setReady(true);
           return;
         }
-        let cached: GestUser | null = null;
         if (rawUser) {
           try {
-            cached = JSON.parse(rawUser) as GestUser;
+            const cached = JSON.parse(rawUser) as GestUser;
+            if (!cancelled) {
+              setToken(storedToken);
+              setUser(cached);
+            }
           } catch {
-            cached = null;
+            /* ignore */
           }
-        }
-        if (!cancelled && cached) {
-          setToken(storedToken);
-          setUser(cached);
         }
         try {
           const me = await fetchMe(storedToken);
@@ -126,6 +127,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await saveSession(token, me.user);
   }, [token]);
 
+  const canAccess = useCallback(
+    (path: string) =>
+      user ? canAccessWith(roleAccess, user.role, path) : false,
+    [user, roleAccess],
+  );
+
   const value = useMemo(
     () => ({
       ready,
@@ -135,8 +142,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       logout,
       refreshMe,
+      canAccess,
     }),
-    [ready, token, user, roleAccess, login, logout, refreshMe],
+    [ready, token, user, roleAccess, login, logout, refreshMe, canAccess],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

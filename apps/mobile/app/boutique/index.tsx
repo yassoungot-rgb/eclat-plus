@@ -12,56 +12,93 @@ import {
   ScreenScroll,
   SectionTitle,
 } from '@/components/ui';
-import { apiFetch, type FinanceDashboard } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
 import {
-  canManageDeliveries,
-  canReadDashboard,
-  canReadFinance,
-  canReadOrders,
-  canReadReports,
-  canReadStock,
-  isCourier,
-  roleLabel,
-} from '@/lib/permissions';
+  apiFetch,
+  buildStockAlerts,
+  isCountedSale,
+  isPendingSale,
+  isSameDay,
+  type Delivery,
+  type Product,
+  type Sale,
+} from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { MODULE_LABELS, roleLabel, type AppRoute } from '@/lib/roles';
 import { colors } from '@/lib/theme';
 
 type NavItem = {
+  path: AppRoute;
   href:
+    | '/boutique'
     | '/boutique/orders'
     | '/boutique/stock'
     | '/boutique/deliveries'
+    | '/boutique/livreurs'
+    | '/boutique/users'
     | '/boutique/finance'
+    | '/boutique/suppliers'
+    | '/boutique/purchases'
+    | '/boutique/expenses'
+    | '/boutique/treasury'
     | '/boutique/reports'
     | '/courier';
-  label: string;
   hint: string;
 };
 
+const NAV: NavItem[] = [
+  { path: '/ventes', href: '/boutique/orders', hint: 'Caisse & historique' },
+  { path: '/stock', href: '/boutique/stock', hint: 'Produits & alertes' },
+  { path: '/livraisons', href: '/boutique/deliveries', hint: 'Courses' },
+  { path: '/livreurs', href: '/boutique/livreurs', hint: 'Carriers' },
+  { path: '/finances', href: '/boutique/finance', hint: 'Bilans' },
+  { path: '/fournisseurs', href: '/boutique/suppliers', hint: 'Fiches & dettes' },
+  { path: '/achats', href: '/boutique/purchases', hint: 'Approvisionnement' },
+  { path: '/depenses', href: '/boutique/expenses', hint: 'Charges' },
+  { path: '/tresorerie', href: '/boutique/treasury', hint: 'Comptes' },
+  { path: '/rapports', href: '/boutique/reports', hint: 'Stats période' },
+  { path: '/utilisateurs', href: '/boutique/users', hint: 'Comptes & resets' },
+];
+
 export default function BoutiqueHomeScreen() {
-  const { token, user, logout } = useAuth();
+  const { token, user, canAccess, logout } = useAuth();
   const router = useRouter();
-  const [dash, setDash] = useState<FinanceDashboard | null>(null);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
-    if (!token || !canReadDashboard(user)) {
-      setDash(null);
-      return;
-    }
+    if (!token) return;
     try {
-      const today = new Date().toISOString().slice(0, 10);
-      const res = await apiFetch<{ dashboard: FinanceDashboard }>(
-        `/finance/dashboard?from=${today}&to=${today}`,
-        { token },
-      );
-      setDash(res.dashboard);
+      const tasks: Promise<void>[] = [];
+      if (canAccess('/ventes') || canAccess('/rapports')) {
+        tasks.push(
+          apiFetch<{ sales: Sale[] }>('/sales', { token }).then((r) =>
+            setSales(r.sales || []),
+          ),
+        );
+      }
+      if (canAccess('/stock')) {
+        tasks.push(
+          apiFetch<{ products: Product[] }>('/products', { token }).then((r) =>
+            setProducts(r.products || []),
+          ),
+        );
+      }
+      if (canAccess('/livraisons')) {
+        tasks.push(
+          apiFetch<{ deliveries: Delivery[] }>('/deliveries', { token }).then(
+            (r) => setDeliveries(r.deliveries || []),
+          ),
+        );
+      }
+      await Promise.all(tasks);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
     }
-  }, [token, user]);
+  }, [token, canAccess]);
 
   useFocusEffect(
     useCallback(() => {
@@ -69,112 +106,91 @@ export default function BoutiqueHomeScreen() {
     }, [load]),
   );
 
-  async function onRefresh() {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }
-
-  const links: NavItem[] = [];
-  if (canReadOrders(user)) {
-    links.push({
-      href: '/boutique/orders',
-      label: 'Ventes',
-      hint: 'Lecture des ventes',
-    });
-  }
-  if (canReadStock(user)) {
-    links.push({
-      href: '/boutique/stock',
-      label: 'Stocks & alertes',
-      hint: 'Niveaux et ruptures',
-    });
-  }
-  if (canManageDeliveries(user)) {
-    links.push({
-      href: '/boutique/deliveries',
-      label: 'Livraisons',
-      hint: 'Suivi des courses',
-    });
-  }
-  if (canReadFinance(user)) {
-    links.push({
-      href: '/boutique/finance',
-      label: 'Finances',
-      hint: 'CA, trésorerie, dépenses',
-    });
-  }
-  if (canReadReports(user)) {
-    links.push({
-      href: '/boutique/reports',
-      label: 'Rapports',
-      hint: 'Bilan période (lecture)',
-    });
-  }
-  if (isCourier(user) || user?.role === 'superadmin') {
-    links.push({
-      href: '/courier',
-      label: 'Espace livreur',
-      hint: 'Missions terrain',
-    });
+  const todayPaid = sales.filter((s) => isSameDay(s.createdAt) && isCountedSale(s));
+  const todayPending = sales.filter(
+    (s) => isSameDay(s.createdAt) && isPendingSale(s),
+  );
+  const todayRevenue = todayPaid.reduce((sum, s) => sum + Number(s.total || 0), 0);
+  const alerts = buildStockAlerts(products);
+  const openDeliveries = deliveries.filter(
+    (d) => !['livrée', 'non_livrée', 'annulée'].includes(d.status),
+  );
+  const links = NAV.filter((n) => canAccess(n.path));
+  if (user?.role === 'superadmin' || user?.role === 'livreur') {
+    // space livreur shortcut for superadmin only if not already livreur-only
   }
 
   return (
-    <ScreenScroll refreshing={refreshing} onRefresh={() => void onRefresh()}>
-      <BrandTitle
-        subtitle={`${user?.name ?? ''} · ${roleLabel(user?.role)}`}
-      />
+    <ScreenScroll
+      refreshing={refreshing}
+      onRefresh={() => {
+        setRefreshing(true);
+        void load().finally(() => setRefreshing(false));
+      }}
+    >
+      <BrandTitle subtitle={`${user?.name ?? ''} · ${roleLabel(user?.role)}`} />
+      <Muted>ECLAT PLUS · tableau de bord mobile</Muted>
       <ErrorBox message={error} />
 
-      {canReadDashboard(user) && dash ? (
-        <Card>
-          <SectionTitle>Résumé du jour</SectionTitle>
-          <RowBetween left="CA (payé)" right={formatFcfa(dash.revenue)} />
-          <RowBetween left="Dépenses" right={formatFcfa(dash.expenses)} />
-          <RowBetween left="Achats" right={formatFcfa(dash.purchases)} />
+      <Card>
+        <SectionTitle>Aujourd’hui</SectionTitle>
+        {canAccess('/ventes') || canAccess('/rapports') ? (
+          <>
+            <RowBetween left="CA (payé)" right={formatFcfa(todayRevenue)} />
+            <Muted>
+              {todayPaid.length} payée(s)
+              {todayPending.length
+                ? ` · ${todayPending.length} en attente`
+                : ''}
+            </Muted>
+          </>
+        ) : null}
+        {canAccess('/stock') ? (
           <RowBetween
-            left="Trésorerie"
-            right={formatFcfa(dash.treasuryBalance)}
+            left="Alertes stock"
+            right={String(alerts.counts.lowStock + alerts.counts.outOfStock)}
           />
+        ) : null}
+        {canAccess('/livraisons') ? (
           <RowBetween
-            left="Résultat estimé"
-            right={formatFcfa(dash.estimatedResult)}
+            left="Livraisons ouvertes"
+            right={String(openDeliveries.length)}
           />
-          <Muted>
-            Ventes : {dash.salesCount} · Unités : {dash.unitsSold} · Dettes
-            fournisseurs : {formatFcfa(dash.supplierDebt)}
-          </Muted>
-        </Card>
-      ) : null}
+        ) : null}
+      </Card>
 
-      {!canReadDashboard(user) && canReadStock(user) ? (
-        <Muted>Accès stock — pas de dashboard financier.</Muted>
+      {canAccess('/ventes') ? (
+        <Button
+          title="Nouvelle vente"
+          onPress={() => router.push('/boutique/sale-new')}
+        />
       ) : null}
 
       <SectionTitle>Modules</SectionTitle>
-      {links.length === 0 ? (
-        <Muted>Aucun module autorisé pour ce rôle.</Muted>
-      ) : (
-        links.map((l) => (
-          <Pressable
-            key={l.href}
-            onPress={() => router.push(l.href)}
-            style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
-          >
-            <Card>
-              <Text style={styles.linkTitle}>{l.label}</Text>
-              <Muted>{l.hint}</Muted>
-            </Card>
-          </Pressable>
-        ))
+      {links.map((l) => (
+        <Pressable
+          key={l.path}
+          onPress={() => router.push(l.href)}
+          style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
+        >
+          <Card>
+            <Text style={styles.linkTitle}>{MODULE_LABELS[l.path]}</Text>
+            <Muted>{l.hint}</Muted>
+          </Card>
+        </Pressable>
+      ))}
+
+      {(user?.role === 'superadmin' || user?.role === 'admin') && (
+        <Pressable onPress={() => router.push('/courier')}>
+          <Card>
+            <Text style={styles.linkTitle}>Espace livreur</Text>
+            <Muted>Vue missions terrain</Muted>
+          </Card>
+        </Pressable>
       )}
 
       <View style={{ marginTop: 12 }}>
-        <Button
-          title="Se déconnecter"
-          onPress={() => void logout()}
-          variant="ghost"
-        />
+        <Button title="Se déconnecter" onPress={() => void logout()} variant="ghost" />
       </View>
     </ScreenScroll>
   );

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { formatFcfa } from '@eclat-plus/shared';
 import {
+  Button,
   Card,
   ErrorBox,
   Muted,
@@ -12,22 +13,21 @@ import {
 import { apiFetch, type Sale } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { SALE_STATUS_LABELS } from '@/lib/labels';
-import { canReadOrders } from '@/lib/permissions';
 import { colors } from '@/lib/theme';
 
 export default function OrdersScreen() {
-  const { token, user } = useAuth();
+  const { token, canAccess } = useAuth();
   const router = useRouter();
   const [sales, setSales] = useState<Sale[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const allowed = canReadOrders(user);
+  const allowed = canAccess('/ventes');
 
   const load = useCallback(async () => {
     if (!token || !allowed) return;
     try {
       const data = await apiFetch<{ sales: Sale[] }>('/sales', { token });
-      setSales((data.sales || []).slice(0, 40));
+      setSales((data.sales || []).slice(0, 60));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
@@ -40,9 +40,7 @@ export default function OrdersScreen() {
     }, [load]),
   );
 
-  if (!allowed) {
-    return <Redirect href="/boutique" />;
-  }
+  if (!allowed) return <Redirect href="/boutique" />;
 
   return (
     <ScreenScroll
@@ -52,7 +50,8 @@ export default function OrdersScreen() {
         void load().finally(() => setRefreshing(false));
       }}
     >
-      <SectionTitle>Ventes (lecture)</SectionTitle>
+      <SectionTitle>Ventes</SectionTitle>
+      <Button title="Nouvelle vente" onPress={() => router.push('/boutique/sale-new')} />
       <ErrorBox message={error} />
       {sales.length === 0 && !error ? <Muted>Aucune vente.</Muted> : null}
       {sales.map((o) => (
@@ -66,6 +65,7 @@ export default function OrdersScreen() {
             <Muted>
               {SALE_STATUS_LABELS[o.status] ?? o.status}
               {o.paymentMethod ? ` · ${o.paymentMethod}` : ''}
+              {o.withDelivery ? ' · livraison' : ''}
             </Muted>
             <Text style={styles.name}>
               {o.customerName || 'Client'} · {formatFcfa(o.total)}
@@ -78,11 +78,7 @@ export default function OrdersScreen() {
 }
 
 const styles = StyleSheet.create({
-  num: {
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 15,
-    color: colors.roseDeep,
-  },
+  num: { fontFamily: 'Manrope_700Bold', fontSize: 15, color: colors.roseDeep },
   name: {
     marginTop: 4,
     fontFamily: 'Manrope_600SemiBold',

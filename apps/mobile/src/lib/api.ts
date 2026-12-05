@@ -10,7 +10,7 @@ const fromExtra =
     '',
   ) || undefined;
 
-/** Live GEST API (Next) — préfixe /api inclus. Surcharge editable à la connexion. */
+/** Live GEST API — préfixe /api inclus. */
 export const DEFAULT_API_URL =
   fromEnv || fromExtra || 'https://eclat-plus.apps.grok.bot/api';
 
@@ -21,15 +21,11 @@ export function getApiUrl() {
   return runtimeApiUrl;
 }
 
-/** Conservé pour compat affichage ; préférer getApiUrl(). */
 export const API_URL = DEFAULT_API_URL;
 
 export function normalizeApiUrl(input: string): string {
   let next = input.trim().replace(/\/$/, '');
-  // Accepte l’hôte nu et ajoute /api si besoin
-  if (/^https?:\/\/[^/]+$/i.test(next)) {
-    next = `${next}/api`;
-  }
+  if (/^https?:\/\/[^/]+$/i.test(next)) next = `${next}/api`;
   return next;
 }
 
@@ -37,11 +33,9 @@ export async function initApiUrl(): Promise<string> {
   if (!apiUrlReady) {
     apiUrlReady = (async () => {
       const stored = await sessionGet(API_URL_KEY);
-      if (stored?.trim()) {
-        runtimeApiUrl = normalizeApiUrl(stored);
-      } else {
-        runtimeApiUrl = DEFAULT_API_URL;
-      }
+      runtimeApiUrl = stored?.trim()
+        ? normalizeApiUrl(stored)
+        : DEFAULT_API_URL;
     })();
   }
   await apiUrlReady;
@@ -100,10 +94,10 @@ export async function apiFetch<T>(
 }
 
 export async function healthCheck(): Promise<{ ok: boolean; service?: string }> {
-  return apiFetch<{ ok: boolean; service?: string }>('/health');
+  return apiFetch('/health');
 }
 
-/* ——— Auth (GEST live) ——— */
+/* ——— Auth ——— */
 
 export type GestUser = {
   id: string;
@@ -113,11 +107,13 @@ export type GestUser = {
   livreurId?: string | null;
 };
 
-export type LoginResponse = {
-  token: string;
-  user: GestUser;
+export type ManagedUser = GestUser & {
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
+export type LoginResponse = { token: string; user: GestUser };
 export type MeResponse = {
   user: GestUser;
   roleAccess: Record<string, string[]>;
@@ -127,14 +123,14 @@ export async function loginRequest(
   username: string,
   password: string,
 ): Promise<LoginResponse> {
-  return apiFetch<LoginResponse>('/auth/login', {
+  return apiFetch('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   });
 }
 
 export async function fetchMe(token: string): Promise<MeResponse> {
-  return apiFetch<MeResponse>('/auth/me', { token });
+  return apiFetch('/auth/me', { token });
 }
 
 export async function logoutRequest(token: string): Promise<void> {
@@ -145,7 +141,30 @@ export async function logoutRequest(token: string): Promise<void> {
   }).catch(() => undefined);
 }
 
-/* ——— Domain types (GEST) ——— */
+export async function registerRequest(input: {
+  name: string;
+  username: string;
+  password: string;
+  role: string;
+}): Promise<{ pending?: boolean; message?: string }> {
+  return apiFetch('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function forgotPasswordRequest(input: {
+  username: string;
+  password: string;
+  confirmPassword: string;
+}): Promise<{ pending?: boolean; message?: string }> {
+  return apiFetch('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/* ——— Domain ——— */
 
 export type SaleItem = {
   productId: string;
@@ -171,6 +190,7 @@ export type Sale = {
   sellerName?: string;
   createdAt: string;
   paidAt?: string;
+  cancelledAt?: string;
 };
 
 export type Product = {
@@ -186,15 +206,13 @@ export type Product = {
   unit?: string;
 };
 
-export type DeliveryItem = SaleItem;
-
 export type Delivery = {
   id: string;
   customerName: string;
   customerPhone: string;
   address: string;
   city: string;
-  items: DeliveryItem[];
+  items: SaleItem[];
   deliveryFee: number;
   total: number;
   status: string;
@@ -210,6 +228,27 @@ export type Delivery = {
   courierCost?: number;
   extraFees?: number;
   courierSettlementStatus?: string;
+};
+
+export type Livreur = {
+  id: string;
+  name: string;
+  contact1?: string;
+  contact2?: string;
+  active: boolean;
+  residence?: string;
+  note?: string;
+};
+
+export type Movement = {
+  id: string;
+  productId: string;
+  type: string;
+  quantity: number;
+  previousQuantity: number;
+  newQuantity: number;
+  note?: string;
+  createdAt: string;
 };
 
 export type FinanceDashboard = {
@@ -233,11 +272,105 @@ export type FinanceDashboard = {
   expensesByCategory: Array<{ name: string; total: number }>;
 };
 
+export type Supplier = {
+  id: string;
+  code: string;
+  name: string;
+  contactName?: string;
+  phone?: string;
+  whatsapp?: string;
+  email?: string;
+  address?: string;
+  city?: string;
+  country?: string;
+  note?: string;
+  active: boolean;
+  stats?: {
+    purchasesTotal?: number;
+    paidTotal?: number;
+    balanceDue?: number;
+  };
+};
+
+export type Purchase = {
+  id: string;
+  supplierId: string;
+  supplierName?: string;
+  purchaseDate: string;
+  invoiceRef?: string;
+  total: number;
+  amountPaid: number;
+  balanceDue: number;
+  paymentStatus: string;
+  status: string;
+  paymentTerms?: string;
+  note?: string;
+};
+
+export type Expense = {
+  id: string;
+  label: string;
+  beneficiary?: string;
+  categoryName?: string;
+  categoryId?: string;
+  amount: number;
+  method?: string;
+  expenseDate: string;
+  status: string;
+};
+
+export type ExpenseCategory = {
+  id: string;
+  name: string;
+  kind: string;
+  active?: boolean;
+};
+
+export type TreasuryAccount = {
+  id: string;
+  code: string;
+  name: string;
+  kind: string;
+  balance: number;
+  openingBalance?: number;
+  active?: boolean;
+};
+
+export type TreasuryTx = {
+  id: string;
+  accountId: string;
+  txDate: string;
+  direction: string;
+  amount: number;
+  method?: string;
+  category?: string;
+  note?: string;
+  createdAt: string;
+};
+
+export type PasswordReset = {
+  id: string;
+  userId: string;
+  username: string;
+  status: string;
+  createdAt: string;
+};
+
 export type StockAlerts = {
   lowStock: Product[];
   outOfStock: Product[];
   counts: { lowStock: number; outOfStock: number };
 };
+
+export const PAYMENT_METHODS = [
+  'espèces',
+  'wave',
+  'orange money',
+  'mtn money',
+  'moov money',
+  'virement',
+  'autres',
+] as const;
 
 export function buildStockAlerts(products: Product[]): StockAlerts {
   const outOfStock = products.filter((p) => Number(p.quantity) <= 0);
@@ -251,4 +384,16 @@ export function buildStockAlerts(products: Product[]): StockAlerts {
     lowStock,
     counts: { outOfStock: outOfStock.length, lowStock: lowStock.length },
   };
+}
+
+export function isCountedSale(s: Sale): boolean {
+  return s.status === 'payée';
+}
+
+export function isPendingSale(s: Sale): boolean {
+  return s.status === 'en_attente';
+}
+
+export function isSameDay(iso: string, day = new Date()): boolean {
+  return iso.slice(0, 10) === day.toISOString().slice(0, 10);
 }

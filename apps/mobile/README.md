@@ -1,61 +1,40 @@
 # ECLAT-PLUS — Application mobile (Expo)
 
-Espace terrain **React Native / Expo** branché sur l’API GEST live (`https://eclat-plus.apps.grok.bot/api`).
+Client terrain aligné sur l’API GEST live (`https://eclat-plus.apps.grok.bot/api`), modules web par rôle.
 
-## Prérequis
+## Modules (selon `roleAccess`)
 
-- Node.js 20+
-- pnpm (monorepo)
-- [Expo Go](https://expo.dev/go) sur smartphone **ou** build APK natif
+| Module web | Écran mobile |
+|------------|--------------|
+| Tableau de bord | `/boutique` |
+| Stock | liste + CRUD + ajustement |
+| Ventes | liste + nouvelle vente + annulation Super Admin |
+| Livraisons | liste + création + statuts + confirm paiement |
+| Livreurs | liste + création/édition |
+| Finances / Fournisseurs / Achats / Dépenses / Trésorerie | écrans dédiés |
+| Rapports | bilans période |
+| Utilisateurs | comptes + resets MDP |
+| Auth | login, demande d’accès, mot de passe oublié |
+| Livreur | `/courier` (missions) |
 
-## Configuration API
-
-```bash
-cd apps/mobile
-cp .env.example .env
-```
-
-| Variable | Défaut | Notes |
-|----------|--------|--------|
-| `EXPO_PUBLIC_API_URL` | `https://eclat-plus.apps.grok.bot/api` | Surcharge editable à l’écran de connexion. Hôte nu (`https://…`) → `/api` ajouté automatiquement. |
-
-## Lancer (Expo Go)
+## Config
 
 ```bash
-pnpm install
-pnpm --filter @eclat-plus/shared build
-pnpm --filter @eclat-plus/mobile start
+EXPO_PUBLIC_API_URL=https://eclat-plus.apps.grok.bot/api
 ```
 
-## Build APK (sideload)
+URL editable à la connexion. Hôte nu → `/api` ajouté.
+
+## Build APK
 
 ```bash
 export EXPO_PUBLIC_API_URL=https://eclat-plus.apps.grok.bot/api
 pnpm --filter @eclat-plus/mobile build:apk
 ```
 
-APK : `apps/mobile/android/app/build/outputs/apk/release/*.apk`
+## Omissions volontaires (web only)
 
-## Auth (GEST)
-
-- `POST /api/auth/login` → `{ token, user }`
-- `GET /api/auth/me` → `{ user, roleAccess }`
-- Token stocké via **expo-secure-store**
-- Rôles : `superadmin`, `admin`, `vendeur`, `magasinier`, `livreur`, `comptable`, …
-
-## Écrans
-
-| Rôle | Écrans |
-|------|--------|
-| **livreur** | Missions (`GET /deliveries/mine`), détail, `PATCH /deliveries/:id/status` |
-| **autres** | Accueil (dashboard finance), ventes, stocks, livraisons, finances, rapports |
-
-## Qualité
-
-```bash
-pnpm --filter @eclat-plus/mobile typecheck
-```
-
-## Hors scope
-
-Publication Play Store / App Store, notifications push, offline-first complet.
+- Exports PDF / CSV / JSON fichier
+- Éditeur matrice role-access avancé
+- Photos d’identité livreurs
+- Impression ticket de caisse

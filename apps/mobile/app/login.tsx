@@ -19,7 +19,6 @@ import {
   initApiUrl,
   setApiUrl,
 } from '@/lib/api';
-import { isCourierOnly } from '@/lib/permissions';
 import { colors } from '@/lib/theme';
 
 export default function LoginScreen() {
@@ -37,9 +36,7 @@ export default function LoginScreen() {
   }, []);
 
   if (ready && token && user) {
-    return (
-      <Redirect href={isCourierOnly(user) ? '/courier' : '/boutique'} />
-    );
+    return <Redirect href={user.role === 'livreur' ? '/courier' : '/boutique'} />;
   }
 
   async function onSubmit() {
@@ -51,7 +48,8 @@ export default function LoginScreen() {
       const h = await healthCheck();
       setHealth(h.ok ? `API OK · ${h.service || 'eclat-plus'}` : 'API indisponible');
       const u = await login(username, password);
-      router.replace(isCourierOnly(u) ? '/courier' : '/boutique');
+      // roleAccess is refreshed inside login(); livreur → courier, sinon boutique
+      router.replace(u.role === 'livreur' ? '/courier' : '/boutique');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Connexion impossible');
     } finally {
@@ -66,7 +64,7 @@ export default function LoginScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.wrap}
       >
-        <BrandTitle subtitle="Gestion boutique · Côte d’Ivoire" />
+        <BrandTitle subtitle="GEST-ECLAT+ · Côte d’Ivoire" />
         <View style={styles.panel}>
           <ErrorBox message={error} />
           <Label>URL API</Label>
@@ -98,8 +96,18 @@ export default function LoginScreen() {
             onPress={() => void onSubmit()}
             disabled={busy || !username || !password || !apiUrl}
           />
+          <Button
+            title="Demande d’accès"
+            variant="secondary"
+            onPress={() => router.push('/register')}
+          />
+          <Button
+            title="Mot de passe oublié"
+            variant="ghost"
+            onPress={() => router.push('/forgot-password')}
+          />
           <Muted>
-            Défaut live : {DEFAULT_API_URL}
+            Défaut : {DEFAULT_API_URL}
             {'\n'}
             Actuelle : {getApiUrl()}
             {health ? `\n${health}` : ''}
@@ -111,16 +119,13 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 20,
-  },
+  wrap: { flex: 1, justifyContent: 'center', padding: 20 },
   panel: {
     backgroundColor: 'rgba(255,255,255,0.9)',
     borderRadius: 20,
     borderWidth: 1,
     borderColor: colors.goldBorder,
     padding: 16,
+    gap: 4,
   },
 });
