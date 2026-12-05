@@ -25,17 +25,8 @@ function pgPoolConfigs(connectionString) {
   const configs = [{ connectionString: url, connectionTimeoutMillis: 15_000 }]
   if (!local) {
     const requireUrl = withRequireSslMode(url)
-    configs.push({
-      connectionString: requireUrl,
-      connectionTimeoutMillis: 15_000,
-      ssl: { rejectUnauthorized: false },
-    })
     if (requireUrl !== url) {
-      configs.push({
-        connectionString: url,
-        connectionTimeoutMillis: 15_000,
-        ssl: { rejectUnauthorized: false },
-      })
+      configs.push({ connectionString: requireUrl, connectionTimeoutMillis: 15_000 })
     }
   }
   return configs

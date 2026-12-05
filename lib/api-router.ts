@@ -2,8 +2,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { bootstrapAdminFromEnv } from './bootstrap'
 import { DbInitError, ensureDb, sql, sqlOne, withTransaction, type SqlFn } from './db'
 import { migrateFromEnv } from './migrate'
-import { databaseEnvPresence } from './runtime-env'
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './passwords'
+import { runtimeEnv } from './runtime-env'
 import { applyRoleModeModules, canToggleRoleModule } from './role-modes'
 import { scrubPlaintextPasswords, seedIfEmpty } from './seed'
 
@@ -21,20 +21,33 @@ const PASSWORD_RESET_TTL_MS = 24 * 60 * 60 * 1000
 const WRITE_WINDOW_MS = 15 * 60 * 1000
 const WRITE_MAX = 120
 
-const CORS_ORIGINS = (
-  process.env.CORS_ORIGINS ||
-  [
-    'http://127.0.0.1:5173',
-    'http://localhost:5173',
-    'capacitor://localhost',
-    'https://localhost',
-    'http://localhost',
-    'ionic://localhost',
-  ].join(',')
-)
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean)
+const DEFAULT_CORS_ORIGINS = [
+  'http://127.0.0.1:5173',
+  'http://localhost:5173',
+  'capacitor://localhost',
+  'https://localhost',
+  'http://localhost',
+  'ionic://localhost',
+]
+
+function configuredCorsOrigins(): string[] {
+  const raw = runtimeEnv('CORS_ORIGINS')
+  return (raw || DEFAULT_CORS_ORIGINS.join(','))
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+/** Allowlist + same-host Origin (published SPA → its own API). */
+function isAllowedCorsOrigin(origin: string | null, requestUrl: string): boolean {
+  if (!origin) return false
+  if (configuredCorsOrigins().includes(origin)) return true
+  try {
+    return new URL(origin).host === new URL(requestUrl).host
+  } catch {
+    return false
+  }
+}
 
 type AuthUser = {
   id: string
@@ -114,14 +127,14 @@ function json(status: number, body: unknown, extraHeaders?: HeadersInit): Respon
   return new Response(JSON.stringify(body), { status, headers })
 }
 
-function securityHeaders(headers: Headers, origin: string | null) {
+function securityHeaders(headers: Headers, origin: string | null, requestUrl: string) {
   headers.set('X-Content-Type-Options', 'nosniff')
   headers.set('X-Frame-Options', 'DENY')
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
   headers.set('Cross-Origin-Opener-Policy', 'same-origin')
   headers.set('Cross-Origin-Resource-Policy', 'cross-origin')
-  if (process.env.NODE_ENV === 'production') {
+  if (runtimeEnv('NODE_ENV') === 'production') {
     headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   }
   // Lighter CSP for API JSON responses
@@ -129,7 +142,7 @@ function securityHeaders(headers: Headers, origin: string | null) {
     'Content-Security-Policy',
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
   )
-  if (origin && CORS_ORIGINS.includes(origin)) {
+  if (origin && isAllowedCorsOrigin(origin, requestUrl)) {
     headers.set('Access-Control-Allow-Origin', origin)
     headers.set('Access-Control-Allow-Credentials', 'true')
     headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type')
@@ -531,9 +544,10 @@ function denyRoles(user: AuthUser, ...roles: string[]) {
 
 export async function handleApiRequest(request: Request): Promise<Response> {
   const origin = request.headers.get('Origin')
+  const requestUrl = request.url
   const respond = (status: number, body: unknown) => {
     const headers = new Headers()
-    securityHeaders(headers, origin)
+    securityHeaders(headers, origin, requestUrl)
     return json(status, body, headers)
   }
 
@@ -541,14 +555,9 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     await initDbOnce()
   } catch (error) {
     console.error('API DB init failed', lastDbInitCode || 'DB_CONNECT', lastDbInitReason, error)
-    // Distinguish infra failure from app bugs — login cannot work until DB is ready.
-    // `reason` is a sanitized code only (no hosts, users, or connection strings).
+    // Do not leak infra diagnostics (env presence, internal codes) to anonymous clients.
     return respond(503, {
       error: 'Base de données indisponible. Réessayez dans un instant ou contactez un administrateur.',
-      code: lastDbInitCode || 'DB_CONNECT',
-      reason: lastDbInitReason || 'unknown',
-      // Presence flags only (true/false) — never connection strings or secrets.
-      env: databaseEnvPresence(),
     })
   }
 
@@ -560,7 +569,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
   if (request.method === 'OPTIONS') {
     const headers = new Headers()
-    securityHeaders(headers, origin)
+    securityHeaders(headers, origin, requestUrl)
     return new Response(null, { status: 204, headers })
   }
 
@@ -598,7 +607,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const limited = await rateLimitLogin(request, username)
       if (limited) {
         const headers = new Headers(limited.headers)
-        securityHeaders(headers, origin)
+        securityHeaders(headers, origin, requestUrl)
         return new Response(limited.body, { status: limited.status, headers })
       }
       const userCount = Number(
@@ -660,7 +669,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const limited = await rateLimitRegister(request, username)
       if (limited) {
         const headers = new Headers(limited.headers)
-        securityHeaders(headers, origin)
+        securityHeaders(headers, origin, requestUrl)
         return new Response(limited.body, { status: limited.status, headers })
       }
       if (!name || name.length < 2) {
@@ -730,7 +739,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const limited = await rateLimitForgot(request, username)
       if (limited) {
         const headers = new Headers(limited.headers)
-        securityHeaders(headers, origin)
+        securityHeaders(headers, origin, requestUrl)
         return new Response(limited.body, { status: limited.status, headers })
       }
       if (!username || username.length < 3) {
@@ -779,7 +788,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const limited = await rateLimitWrite(request, authed.id)
       if (limited) {
         const headers = new Headers(limited.headers)
-        securityHeaders(headers, origin)
+        securityHeaders(headers, origin, requestUrl)
         return new Response(limited.body, { status: limited.status, headers })
       }
     }
@@ -813,7 +822,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     // ——— Products ———
     if (method === 'GET' && pathname === '/api/products') {
       const denied = requireModule(authed, roleAccess, '/stock', '/ventes', '/rapports')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       // Supplier cost is inventory/management data — not for caisse (/rapports alone).
       const includeCost =
         authed.role === 'superadmin' ||
@@ -830,7 +839,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
     if (method === 'POST' && pathname === '/api/products') {
       const denied = requireModule(authed, roleAccess, '/stock')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const p = (await readJsonBody(request)) as Record<string, unknown>
       const t = now()
       const row = {
@@ -879,7 +888,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const params = matchPath(pathname, '/api/products/:id')
       if (params && method === 'PATCH') {
         const denied = requireModule(authed, roleAccess, '/stock')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         const existing = await sqlOne<Record<string, unknown>>('SELECT * FROM products WHERE id = $1', [params.id])
         if (!existing) return respond(404, { error: 'Produit introuvable.' })
         const p = (await readJsonBody(request)) as Record<string, unknown>
@@ -917,7 +926,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       }
       if (params && method === 'DELETE') {
         const denied = requireModule(authed, roleAccess, '/stock')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         await sql('DELETE FROM products WHERE id = $1', [params.id])
         return respond(200, { ok: true })
       }
@@ -927,7 +936,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const params = matchPath(pathname, '/api/products/:id/adjust')
       if (params && method === 'POST') {
         const denied = requireModule(authed, roleAccess, '/stock')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         const product = await sqlOne<Record<string, unknown>>('SELECT * FROM products WHERE id = $1', [params.id])
         if (!product) return respond(404, { error: 'Produit introuvable.' })
         const body = (await readJsonBody(request)) as Record<string, unknown>
@@ -950,14 +959,14 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     // ——— Sales ———
     if (method === 'GET' && pathname === '/api/sales') {
       const denied = requireModule(authed, roleAccess, '/ventes', '/rapports')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const sales = (await sql<Record<string, unknown>>('SELECT * FROM sales ORDER BY created_at DESC')).map(mapSale)
       return respond(200, { sales })
     }
 
     if (method === 'POST' && pathname === '/api/sales') {
       const denied = requireModule(authed, roleAccess, '/ventes')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const body = (await readJsonBody(request)) as Record<string, unknown>
       const itemsInput = Array.isArray(body.items) ? body.items : []
       if (!itemsInput.length) return respond(400, { error: 'Ajoutez au moins un article.' })
@@ -1099,7 +1108,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         // requireRoles allows superadmin always — but original uses requireRoles('superadmin') which
         // means only superadmin (since superadmin always passes). Wait: requireRoles(...roles) passes if
         // user.role === 'superadmin' OR roles.includes(user.role). So requireRoles('superadmin') is superadmin only.
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         const sale = await sqlOne<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [params.id])
         if (!sale) return respond(404, { error: 'Vente introuvable.' })
         if (sale.status === 'annulée') return respond(400, { error: 'Cette vente est déjà annulée.' })
@@ -1149,7 +1158,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     // ——— Movements ———
     if (method === 'GET' && pathname === '/api/movements') {
       const denied = requireModule(authed, roleAccess, '/stock', '/rapports')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const movements = (await sql<Record<string, unknown>>('SELECT * FROM movements ORDER BY created_at DESC')).map(
         mapMovement,
       )
@@ -1187,13 +1196,13 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
     if (method === 'GET' && pathname === '/api/deliveries/mine') {
       const denied = requireModule(authed, roleAccess, '/livraisons')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       return respond(200, await loadDeliveriesForViewer())
     }
 
     if (method === 'GET' && pathname === '/api/deliveries') {
       const denied = requireModule(authed, roleAccess, '/livraisons')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       return respond(200, await loadDeliveriesForViewer())
     }
 
@@ -1201,7 +1210,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const params = matchPath(pathname, '/api/deliveries/:id/status')
       if (params && method === 'PATCH') {
         const denied = requireModule(authed, roleAccess, '/livraisons')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         // Status changes (and COD auto-pay on « livrée ») are limited to the assigned
         // courier or admin/superadmin — not every role that can view /livraisons.
         const canManageStatus =
@@ -1246,7 +1255,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const params = matchPath(pathname, '/api/deliveries/:id/confirm-payment')
       if (params && method === 'POST') {
         const denied = requireModule(authed, roleAccess, '/livraisons')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         const canConfirm =
           authed.role === 'livreur' || authed.role === 'admin' || authed.role === 'superadmin'
         if (!canConfirm) {
@@ -1310,9 +1319,9 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
     if (method === 'POST' && pathname === '/api/deliveries') {
       const deniedMod = requireModule(authed, roleAccess, '/livraisons')
-      if (deniedMod) return withCors(deniedMod, origin)
+      if (deniedMod) return withCors(deniedMod, origin, requestUrl)
       const deniedRole = denyRoles(authed, 'livreur')
-      if (deniedRole) return withCors(deniedRole, origin)
+      if (deniedRole) return withCors(deniedRole, origin, requestUrl)
 
       const body = (await readJsonBody(request)) as Record<string, unknown>
       const itemsInput = Array.isArray(body.items) ? body.items : []
@@ -1398,7 +1407,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     // ——— Livreurs ———
     if (method === 'GET' && pathname === '/api/livreurs') {
       const denied = requireModule(authed, roleAccess, '/livreurs', '/ventes', '/livraisons')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       // List never returns ID docs / national ID / emergency PII / photos.
       const rows = await sql<Record<string, unknown>>('SELECT * FROM livreurs ORDER BY name')
       return respond(200, {
@@ -1409,7 +1418,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     if (method === 'POST' && pathname === '/api/livreurs') {
       // Same bar as GET :id — full PII write/readback is admin/superadmin only.
       const denied = requireRoles(authed, 'admin')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const p = (await readJsonBody(request)) as Record<string, unknown>
       const t = now()
       const row = {
@@ -1468,7 +1477,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       if (params && method === 'GET') {
         // Full PII only for admin / superadmin (not every /livreurs module holder).
         const denied = requireRoles(authed, 'admin')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         const row = await sqlOne<Record<string, unknown>>('SELECT * FROM livreurs WHERE id = $1', [
           params.id,
         ])
@@ -1477,7 +1486,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       }
       if (params && method === 'PATCH') {
         const denied = requireRoles(authed, 'admin')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         const existing = await sqlOne<Record<string, unknown>>('SELECT * FROM livreurs WHERE id = $1', [params.id])
         if (!existing) return respond(404, { error: 'Livreur introuvable.' })
         const p = (await readJsonBody(request)) as Record<string, unknown>
@@ -1548,7 +1557,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       }
       if (params && method === 'DELETE') {
         const denied = requireRoles(authed, 'admin')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         await sql('DELETE FROM livreurs WHERE id = $1', [params.id])
         return respond(200, { ok: true })
       }
@@ -1557,7 +1566,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     // ——— Password reset requests (admin / superadmin) ———
     if (method === 'GET' && pathname === '/api/password-resets') {
       const denied = requireRoles(authed, 'admin')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const cutoff = new Date(Date.now() - PASSWORD_RESET_TTL_MS).toISOString()
       await sql(
         `UPDATE password_resets SET status = 'rejected', resolved_at = $1, resolved_by = 'system'
@@ -1595,7 +1604,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const approveParams = matchPath(pathname, '/api/password-resets/:id/approve')
       if (approveParams && method === 'POST') {
         const denied = requireRoles(authed, 'admin')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         const row = await sqlOne<{
           id: string
           user_id: string
@@ -1649,7 +1658,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const rejectParams = matchPath(pathname, '/api/password-resets/:id/reject')
       if (rejectParams && method === 'POST') {
         const denied = requireRoles(authed, 'admin')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         const row = await sqlOne<{ id: string; user_id: string; status: string }>(
           'SELECT id, user_id, status FROM password_resets WHERE id = $1',
           [rejectParams.id],
@@ -1672,7 +1681,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     // ——— Full data export (admin / superadmin) — no password hashes, no ID photo blobs ———
     if (method === 'GET' && pathname === '/api/export') {
       const denied = requireRoles(authed, 'admin')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const [
         products,
         sales,
@@ -1727,7 +1736,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         })),
       }
       const headers = new Headers()
-      securityHeaders(headers, origin)
+      securityHeaders(headers, origin, requestUrl)
       headers.set('Content-Type', 'application/json; charset=utf-8')
       headers.set(
         'Content-Disposition',
@@ -1739,14 +1748,14 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     // ——— Users ———
     if (method === 'GET' && pathname === '/api/users') {
       const denied = requireRoles(authed, 'admin')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const users = (await sql<Record<string, unknown>>('SELECT * FROM users ORDER BY name')).map(mapUser)
       return respond(200, { users, roleAccess })
     }
 
     if (method === 'POST' && pathname === '/api/users') {
       const denied = requireRoles(authed, 'admin')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const p = (await readJsonBody(request)) as Record<string, unknown>
       if (p.role === 'superadmin' && authed.role !== 'superadmin') {
         return respond(403, { error: 'Seul un Super Admin peut créer un Super Admin.' })
@@ -1798,7 +1807,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       const params = matchPath(pathname, '/api/users/:id')
       if (params && method === 'PATCH') {
         const denied = requireRoles(authed, 'admin')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         const existing = await sqlOne<Record<string, unknown>>('SELECT * FROM users WHERE id = $1', [params.id])
         if (!existing) return respond(404, { error: 'Utilisateur introuvable.' })
         if (existing.role === 'superadmin' && authed.role !== 'superadmin') {
@@ -1862,7 +1871,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       }
       if (params && method === 'DELETE') {
         const denied = requireRoles(authed, 'admin')
-        if (denied) return withCors(denied, origin)
+        if (denied) return withCors(denied, origin, requestUrl)
         if (authed.id === params.id) {
           return respond(400, { error: 'Vous ne pouvez pas supprimer votre propre compte.' })
         }
@@ -1892,7 +1901,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     // ——— Role access ———
     if (method === 'PUT' && pathname === '/api/role-access') {
       const denied = requireRoles(authed, 'admin')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const body = (await readJsonBody(request)) as Record<string, unknown>
       const roleKey = String(body.role || '')
       const routeKey = String(body.route || '')
@@ -1912,7 +1921,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
 
     if (method === 'POST' && pathname === '/api/role-access/apply-mode') {
       const denied = requireRoles(authed, 'admin')
-      if (denied) return withCors(denied, origin)
+      if (denied) return withCors(denied, origin, requestUrl)
       const body = (await readJsonBody(request)) as Record<string, unknown>
       const roleKey = String(body?.role || '')
       const modules = applyRoleModeModules(roleKey)
@@ -1943,8 +1952,8 @@ export async function handleApiRequest(request: Request): Promise<Response> {
   }
 }
 
-function withCors(response: Response, origin: string | null): Response {
+function withCors(response: Response, origin: string | null, requestUrl: string): Response {
   const headers = new Headers(response.headers)
-  securityHeaders(headers, origin)
+  securityHeaders(headers, origin, requestUrl)
   return new Response(response.body, { status: response.status, headers })
 }

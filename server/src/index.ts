@@ -12,21 +12,33 @@ import { scrubPlaintextPasswords, seedIfEmpty } from './seed.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT || 3001)
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12 // 12h
-const CORS_ORIGINS = (
-  process.env.CORS_ORIGINS ||
-  [
-    'http://127.0.0.1:5173',
-    'http://localhost:5173',
-    // Capacitor / WebView Android & iOS
-    'capacitor://localhost',
-    'https://localhost',
-    'http://localhost',
-    'ionic://localhost',
-  ].join(',')
-)
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean)
+const DEFAULT_CORS_ORIGINS = [
+  'http://127.0.0.1:5173',
+  'http://localhost:5173',
+  // Capacitor / WebView Android & iOS
+  'capacitor://localhost',
+  'https://localhost',
+  'http://localhost',
+  'ionic://localhost',
+]
+
+function configuredCorsOrigins(): string[] {
+  return (process.env.CORS_ORIGINS || DEFAULT_CORS_ORIGINS.join(','))
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+function isAllowedCorsOrigin(origin: string | undefined, requestHost: string | undefined): boolean {
+  if (!origin) return true // non-browser / same-origin without Origin
+  if (configuredCorsOrigins().includes(origin)) return true
+  if (!requestHost) return false
+  try {
+    return new URL(origin).host === requestHost
+  } catch {
+    return false
+  }
+}
 
 migrate()
 seedIfEmpty()
@@ -35,17 +47,17 @@ bootstrapAdminFromEnv()
 
 const app = express()
 app.disable('x-powered-by')
-app.use(
+app.use((req, res, next) => {
   cors({
     origin(origin, cb) {
-      // Same-origin / non-browser (no Origin header) OK; otherwise allowlist only.
-      if (!origin) return cb(null, true)
-      if (CORS_ORIGINS.includes(origin)) return cb(null, true)
+      // Allowlist + same-host Origin (published / Capacitor clients).
+      const host = typeof req.headers.host === 'string' ? req.headers.host : undefined
+      if (isAllowedCorsOrigin(origin, host)) return cb(null, true)
       return cb(null, false)
     },
     credentials: true,
-  }),
-)
+  })(req, res, next)
+})
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'DENY')
@@ -273,6 +285,17 @@ function mapDelivery(r: Record<string, unknown>) {
   }
 }
 
+/** Staff follow-up view — no customer phone or street address. */
+function mapDeliveryLimited(r: Record<string, unknown>) {
+  const full = mapDelivery(r)
+  return {
+    ...full,
+    customerPhone: '',
+    address: '',
+    note: undefined,
+  }
+}
+
 function mapLivreur(r: Record<string, unknown>) {
   return {
     id: r.id,
@@ -283,10 +306,15 @@ function mapLivreur(r: Record<string, unknown>) {
     contact2: r.contact2,
     idNumber: r.id_number,
     licenseNumber: r.license_number,
-    idPhotoRecto: r.id_photo_recto || undefined,
-    idPhotoVerso: r.id_photo_verso || undefined,
-    licensePhotoRecto: r.license_photo_recto || undefined,
-    licensePhotoVerso: r.license_photo_verso || undefined,
+    // Never echo base64 identity photos in JSON responses (large + sensitive).
+    idPhotoRecto: undefined,
+    idPhotoVerso: undefined,
+    licensePhotoRecto: undefined,
+    licensePhotoVerso: undefined,
+    hasIdPhotoRecto: Boolean(r.id_photo_recto),
+    hasIdPhotoVerso: Boolean(r.id_photo_verso),
+    hasLicensePhotoRecto: Boolean(r.license_photo_recto),
+    hasLicensePhotoVerso: Boolean(r.license_photo_verso),
     activityStartDate: r.activity_start_date,
     emergencyContactName: r.emergency_contact_name,
     emergencyContactPhone: r.emergency_contact_phone,
@@ -461,18 +489,35 @@ app.get('/api/movements', auth, requireModule('/stock', '/rapports'), (_req, res
   res.json({ movements })
 })
 
-app.get('/api/deliveries', auth, requireModule('/livraisons'), (req, res) => {
-  const user = reqUser(req)
-  let rows: Record<string, unknown>[]
+function loadDeliveriesForViewer(user: { id: string; role: string; livreurId?: string | null }) {
   if (user.role === 'livreur') {
-    if (!user.livreurId) return res.json({ deliveries: [] })
-    rows = db
+    if (!user.livreurId) return { deliveries: [] as ReturnType<typeof mapDelivery>[] }
+    const rows = db
       .prepare('SELECT * FROM deliveries WHERE carrier_id = ? ORDER BY created_at DESC')
       .all(user.livreurId) as Record<string, unknown>[]
-  } else {
-    rows = db.prepare('SELECT * FROM deliveries ORDER BY created_at DESC').all() as Record<string, unknown>[]
+    return { deliveries: rows.map(mapDelivery) }
   }
-  res.json({ deliveries: rows.map(mapDelivery) })
+  if (user.role === 'admin' || user.role === 'superadmin') {
+    const rows = db.prepare('SELECT * FROM deliveries ORDER BY created_at DESC').all() as Record<
+      string,
+      unknown
+    >[]
+    return { deliveries: rows.map(mapDelivery) }
+  }
+  // Caisse / other staff: deliveries tied to their sales only — without phone/street.
+  const rows = db
+    .prepare(
+      `SELECT d.* FROM deliveries d
+       LEFT JOIN sales s ON s.id = d.sale_id
+       WHERE s.seller_id = ?
+       ORDER BY d.created_at DESC`,
+    )
+    .all(user.id) as Record<string, unknown>[]
+  return { deliveries: rows.map(mapDeliveryLimited) }
+}
+
+app.get('/api/deliveries', auth, requireModule('/livraisons'), (req, res) => {
+  res.json(loadDeliveriesForViewer(reqUser(req)))
 })
 
 app.post('/api/products', auth, requireModule('/stock'), (req, res) => {
@@ -824,17 +869,7 @@ app.post('/api/deliveries/:id/confirm-payment', auth, requireModule('/livraisons
 })
 
 app.get('/api/deliveries/mine', auth, requireModule('/livraisons'), (req, res) => {
-  const user = reqUser(req)
-  let rows: Record<string, unknown>[]
-  if (user.role === 'livreur') {
-    if (!user.livreurId) return res.json({ deliveries: [] })
-    rows = db
-      .prepare('SELECT * FROM deliveries WHERE carrier_id = ? ORDER BY created_at DESC')
-      .all(user.livreurId) as Record<string, unknown>[]
-  } else {
-    rows = db.prepare('SELECT * FROM deliveries ORDER BY created_at DESC').all() as Record<string, unknown>[]
-  }
-  res.json({ deliveries: rows.map(mapDelivery) })
+  res.json(loadDeliveriesForViewer(reqUser(req)))
 })
 
 app.post(
