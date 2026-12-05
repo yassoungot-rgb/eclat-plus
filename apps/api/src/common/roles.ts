@@ -32,3 +32,30 @@ export const STOCK_WRITE_ROLES: RoleCode[] = [
   'ADMIN',
   'STOCK_MANAGER',
 ];
+
+/** Lecture clients / commandes */
+export const ORDERS_READ_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'SALES_AGENT',
+  'STOCK_MANAGER',
+];
+
+/** Création / modification commandes & clients */
+export const ORDERS_WRITE_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'SALES_AGENT',
+];
+
+/** Annulation commande */
+export const ORDERS_CANCEL_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+];
+
+export const CUSTOMERS_READ_ROLES = ORDERS_READ_ROLES;
+export const CUSTOMERS_WRITE_ROLES = ORDERS_WRITE_ROLES;

@@ -13,3 +13,11 @@ Schéma runtime : `prisma/schema.prisma`.
 | Acomptes | Enum `PaymentStatus.PARTIAL` conservé pour évolution ; règle métier V1 = tout-ou-rien (`payments.partial=false`) |
 
 Aucune table retirée par rapport au draft. Les modules métier (commandes, livraisons…) restent hors scope Phase 2 côté API/UI.
+
+## Phase 4 — champs Order
+
+| Champ | Détail |
+|-------|--------|
+| `deliveryDistrict` | Quartier (livraison) |
+| `tiktokLiveId` | Id live TikTok optionnel |
+| Index | `customerPhone`, `tiktokLiveId`, `number` |
