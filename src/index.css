@@ -80,6 +80,8 @@ button, input, select { font: inherit; }
 .btn-secondary { background: rgba(17,17,17,0.06); }
 .btn-ghost { background: transparent; }
 .btn-danger { background: rgba(227,66,52,0.14); color: var(--brand-deep); }
+.btn-logout { background: var(--brand); color: #fff; }
+.btn-logout:hover { background: var(--brand-deep); color: #fff; }
 .btn-sm { padding: 0.4rem 0.65rem; font-size: 0.85rem; border-radius: 10px; }
 .row-actions { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
 

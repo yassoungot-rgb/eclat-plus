@@ -64,7 +64,7 @@ export function Layout() {
           </div>
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-logout btn-sm"
             onClick={async () => {
               await logout()
               navigate('/connexion')
