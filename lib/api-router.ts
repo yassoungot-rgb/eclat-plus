@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { bootstrapAdminFromEnv } from './bootstrap'
 import { ensureDb, sql, sqlOne, withTransaction, type SqlFn } from './db'
+import { migrateFromEnv } from './migrate'
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './passwords'
 import { applyRoleModeModules, canToggleRoleModule } from './role-modes'
 import { scrubPlaintextPasswords, seedIfEmpty } from './seed'
@@ -48,11 +49,14 @@ async function initDbOnce() {
   if (!dbReady) {
     dbReady = (async () => {
       await ensureDb()
+      // Ensure schema exists even if build-time migrate did not run against this DB.
+      await migrateFromEnv()
       await seedIfEmpty()
       await scrubPlaintextPasswords()
       await bootstrapAdminFromEnv()
     })().catch((error: unknown) => {
       dbReady = undefined
+      console.error('ECLAT PLUS: DB init failed', error)
       throw error
     })
   }
@@ -494,7 +498,10 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     await initDbOnce()
   } catch (error) {
     console.error('API DB init failed', error)
-    return respond(500, { error: 'Erreur serveur.' })
+    // Distinguish infra failure from app bugs — login cannot work until DB is ready.
+    return respond(503, {
+      error: 'Base de données indisponible. Réessayez dans un instant ou contactez un administrateur.',
+    })
   }
 
   const url = new URL(request.url)
