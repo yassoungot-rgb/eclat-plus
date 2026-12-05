@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { Ban, Plus, Receipt, Trash2 } from 'lucide-react'
+import { Ban, Pencil, Plus, Receipt, Trash2 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useBoutique } from '../lib/store'
 import { formatMoney, formatDate, formatTime } from '../lib/format'
@@ -18,12 +18,14 @@ import {
 } from '../types'
 import { SaleReceipt } from '../components/SaleReceipt'
 import { SuperAdminPasswordModal } from '../components/SuperAdminPasswordModal'
+import { Modal } from '../components/Modal'
 import { Toast } from '../components/Toast'
 
 export function Sales() {
   const { user } = useAuth()
-  const { data, recordSale, cancelSale, activeLivreurs } = useBoutique()
+  const { data, recordSale, cancelSale, updateSale, activeLivreurs } = useBoutique()
   const isSuperAdmin = user?.role === 'superadmin'
+  const isAdmin = user?.role === 'admin' || isSuperAdmin
   const isCashier = user?.role === 'vendeur'
   const [lines, setLines] = useState([{ productId: '', quantity: 1 }])
   const [paymentMethod, setPaymentMethod] = useState<Sale['paymentMethod']>('espèces')
@@ -40,6 +42,18 @@ export function Sales() {
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null)
   const [saleQuery, setSaleQuery] = useState('')
   const [cancelTarget, setCancelTarget] = useState<Sale | null>(null)
+  const [editTarget, setEditTarget] = useState<Sale | null>(null)
+  const [editLines, setEditLines] = useState([{ productId: '', quantity: 1 }])
+  const [editPaymentMethod, setEditPaymentMethod] = useState<Sale['paymentMethod']>('espèces')
+  const [editReduction, setEditReduction] = useState(0)
+  const [editCustomerName, setEditCustomerName] = useState('')
+  const [editNote, setEditNote] = useState('')
+  const [editPhone, setEditPhone] = useState('')
+  const [editAddress, setEditAddress] = useState('')
+  const [editCity, setEditCity] = useState('Abidjan')
+  const [editCarrierId, setEditCarrierId] = useState('')
+  const [editDeliveryFee, setEditDeliveryFee] = useState(0)
+  const [editBusy, setEditBusy] = useState(false)
 
   const previewSubtotal = lines.reduce((sum, line) => {
     const p = data.products.find((x) => x.id === line.productId)
@@ -48,6 +62,15 @@ export function Sales() {
   const previewReduction = Math.min(Math.max(0, reduction || 0), previewSubtotal)
   const previewDeliveryFee = withDelivery ? Math.max(0, deliveryFee || 0) : 0
   const previewTotal = Math.max(0, previewSubtotal - previewReduction) + previewDeliveryFee
+
+  const editPreviewSubtotal = editLines.reduce((sum, line) => {
+    const p = data.products.find((x) => x.id === line.productId)
+    return p ? sum + p.price * (line.quantity || 0) : sum
+  }, 0)
+  const editPreviewReduction = Math.min(Math.max(0, editReduction || 0), editPreviewSubtotal)
+  const editPreviewDeliveryFee = editTarget?.withDelivery ? Math.max(0, editDeliveryFee || 0) : 0
+  const editPreviewTotal =
+    Math.max(0, editPreviewSubtotal - editPreviewReduction) + editPreviewDeliveryFee
 
   const salesTable = useMemo(() => {
     const sorted = [...data.sales].sort(
@@ -64,9 +87,36 @@ export function Sales() {
     )
   }, [data.sales, saleQuery])
 
+  const deliveriesBySaleId = useMemo(() => {
+    const map = new Map<string, (typeof data.deliveries)[number]>()
+    for (const d of data.deliveries) {
+      if (d.saleId && d.status !== 'annulée' && !map.has(d.saleId)) map.set(d.saleId, d)
+    }
+    return map
+  }, [data.deliveries])
+
   function flash(msg: string) {
     setToast(msg)
     window.setTimeout(() => setToast(null), 2800)
+  }
+
+  function openEdit(sale: Sale) {
+    const linked = deliveriesBySaleId.get(sale.id)
+    setEditTarget(sale)
+    setEditLines(
+      sale.items.length
+        ? sale.items.map((i) => ({ productId: i.productId, quantity: i.quantity }))
+        : [{ productId: '', quantity: 1 }],
+    )
+    setEditPaymentMethod(sale.paymentMethod)
+    setEditReduction(sale.reduction || 0)
+    setEditCustomerName(sale.customerName || '')
+    setEditNote(sale.note || '')
+    setEditDeliveryFee(sale.deliveryFee || 0)
+    setEditPhone(linked?.customerPhone || '')
+    setEditAddress(linked?.address || '')
+    setEditCity(linked?.city || 'Abidjan')
+    setEditCarrierId(linked?.carrierId || '')
   }
 
   async function onSubmit(e: FormEvent) {
@@ -105,6 +155,59 @@ export function Sales() {
     setCity('Abidjan')
     setCarrierId('')
     setDeliveryFee(0)
+  }
+
+  async function onEditSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!editTarget || !isAdmin) return
+    const items = editLines
+      .filter((l) => l.productId)
+      .map((l) => ({ productId: l.productId, quantity: l.quantity }))
+    if (!items.length) return flash('Ajoutez au moins un article.')
+
+    let delivery:
+      | { customerPhone: string; address: string; city: string; carrierId: string }
+      | undefined
+    if (editTarget.withDelivery) {
+      const customerPhone = normalizeCiPhone(editPhone)
+      const err = ciPhoneError(customerPhone, 'Le téléphone', { required: true })
+      if (err) return flash(err)
+      if (!editAddress.trim() || !editCity.trim() || !editCarrierId) {
+        return flash('Complétez les infos de livraison.')
+      }
+      delivery = {
+        customerPhone,
+        address: editAddress.trim(),
+        city: editCity.trim(),
+        carrierId: editCarrierId,
+      }
+    }
+
+    setEditBusy(true)
+    try {
+      const result = await updateSale({
+        saleId: editTarget.id,
+        items,
+        paymentMethod: editPaymentMethod,
+        reduction: editReduction,
+        customerName: editCustomerName,
+        note: editNote,
+        deliveryFee: editTarget.withDelivery ? editDeliveryFee : undefined,
+        delivery,
+      })
+      if (result.ok === false) {
+        flash(result.error)
+        return
+      }
+      flash(
+        result.delivery
+          ? `Vente ${result.sale.id} mise à jour — livraison synchronisée pour le livreur.`
+          : `Vente ${result.sale.id} mise à jour.`,
+      )
+      setEditTarget(null)
+    } finally {
+      setEditBusy(false)
+    }
   }
 
   return (
@@ -297,6 +400,11 @@ export function Sales() {
                           <Receipt size={14} /> Reçu
                         </button>
                       )}
+                      {isAdmin && s.status !== 'annulée' && (
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(s)}>
+                          <Pencil size={14} /> Modifier
+                        </button>
+                      )}
                       {isSuperAdmin && s.status !== 'annulée' && (
                         <button
                           type="button"
@@ -321,6 +429,155 @@ export function Sales() {
       </section>
 
       {receiptSale && <SaleReceipt sale={receiptSale} onClose={() => setReceiptSale(null)} />}
+      {editTarget && (
+        <Modal title={`Modifier ${editTarget.id}`} onClose={() => setEditTarget(null)} wide>
+          <form onSubmit={onEditSubmit}>
+            <p className="muted" style={{ marginTop: 0 }}>
+              Réservé à l’admin. {editTarget.withDelivery
+                ? 'Toute modification synchronise automatiquement la livraison liée chez le livreur.'
+                : null}
+            </p>
+            <div className="line-builder" style={{ marginBottom: '1rem' }}>
+              {editLines.map((line, idx) => (
+                <div className="line-row" key={idx}>
+                  <select
+                    required
+                    value={line.productId}
+                    onChange={(e) => {
+                      const next = [...editLines]
+                      next[idx] = { ...line, productId: e.target.value }
+                      setEditLines(next)
+                    }}
+                  >
+                    <option value="">Produit…</option>
+                    {data.products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.quantity}) — {formatMoney(p.price)}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={line.quantity}
+                    onChange={(e) => {
+                      const next = [...editLines]
+                      next[idx] = { ...line, quantity: Number(e.target.value) }
+                      setEditLines(next)
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={editLines.length === 1}
+                    onClick={() => setEditLines(editLines.filter((_, i) => i !== idx))}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setEditLines([...editLines, { productId: '', quantity: 1 }])}
+              >
+                <Plus size={14} /> Ligne
+              </button>
+            </div>
+
+            <div className="form-grid">
+              <div className="field">
+                <label>Mode de paiement</label>
+                <select
+                  value={editPaymentMethod}
+                  onChange={(e) => setEditPaymentMethod(e.target.value as Sale['paymentMethod'])}
+                >
+                  {(Object.keys(PAYMENT_LABELS) as Sale['paymentMethod'][]).map((k) => (
+                    <option key={k} value={k}>{PAYMENT_LABELS[k]}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>Client</label>
+                <input value={editCustomerName} onChange={(e) => setEditCustomerName(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Réduction (FCFA)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editReduction}
+                  onChange={(e) => setEditReduction(Number(e.target.value) || 0)}
+                />
+              </div>
+              <div className="field">
+                <label>Total</label>
+                <input value={formatMoney(editPreviewTotal)} readOnly />
+              </div>
+              <div className="field full">
+                <label>Note</label>
+                <input value={editNote} onChange={(e) => setEditNote(e.target.value)} />
+              </div>
+            </div>
+
+            {editTarget.withDelivery && (
+              <div className="form-grid" style={{ marginTop: '0.85rem' }}>
+                <div className="field">
+                  <label>Téléphone</label>
+                  <input
+                    required
+                    inputMode="numeric"
+                    pattern={CI_PHONE_PATTERN}
+                    maxLength={CI_PHONE_LENGTH}
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(normalizeCiPhone(e.target.value))}
+                    placeholder="0700000000"
+                    title={CI_PHONE_HINT}
+                  />
+                  <span className="field-hint">{CI_PHONE_HINT}</span>
+                </div>
+                <div className="field">
+                  <label>Ville</label>
+                  <input required value={editCity} onChange={(e) => setEditCity(e.target.value)} />
+                </div>
+                <div className="field full">
+                  <label>Adresse</label>
+                  <input required value={editAddress} onChange={(e) => setEditAddress(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label>Livreur</label>
+                  <select required value={editCarrierId} onChange={(e) => setEditCarrierId(e.target.value)}>
+                    <option value="">Choisir…</option>
+                    {activeLivreurs.map((l) => (
+                      <option key={l.id} value={l.id}>{l.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Coût livraison (FCFA)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={editDeliveryFee}
+                    onChange={(e) => setEditDeliveryFee(Number(e.target.value) || 0)}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setEditTarget(null)}>
+                Annuler
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={editBusy}>
+                {editBusy ? 'Enregistrement…' : 'Enregistrer'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {cancelTarget && (
         <SuperAdminPasswordModal
           title={`Annuler ${cancelTarget.id}`}

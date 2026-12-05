@@ -48,6 +48,21 @@ interface BoutiqueStore {
     saleId: string,
     password: string,
   ) => Promise<{ ok: true; sale: Sale } | { ok: false; error: string }>
+  updateSale: (input: {
+    saleId: string
+    items: { productId: string; quantity: number }[]
+    paymentMethod: Sale['paymentMethod']
+    reduction?: number
+    customerName?: string
+    note?: string
+    deliveryFee?: number
+    delivery?: {
+      customerPhone: string
+      address: string
+      city: string
+      carrierId: string
+    }
+  }) => Promise<{ ok: true; sale: Sale; delivery?: Delivery } | { ok: false; error: string }>
   updateDeliveryStatus: (
     id: string,
     status: DeliveryStatus,
@@ -214,6 +229,19 @@ export function BoutiqueProvider({ children }: { children: ReactNode }) {
           })
           await refresh()
           return { ok: true as const, sale: res.sale }
+        } catch (e) {
+          return { ok: false as const, error: e instanceof Error ? e.message : 'Erreur.' }
+        }
+      },
+      updateSale: async (input) => {
+        try {
+          const { saleId, ...json } = input
+          const res = await api<{ sale: Sale; delivery?: Delivery }>(`/api/sales/${saleId}`, {
+            method: 'PATCH',
+            json,
+          })
+          await refresh()
+          return { ok: true as const, sale: res.sale, delivery: res.delivery }
         } catch (e) {
           return { ok: false as const, error: e instanceof Error ? e.message : 'Erreur.' }
         }

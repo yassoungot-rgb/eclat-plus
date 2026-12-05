@@ -29,7 +29,9 @@ export function Dashboard() {
   const todaySales = data.sales.filter((s) => isSameDay(s.createdAt) && isCountedSale(s))
   const todayPending = data.sales.filter((s) => isSameDay(s.createdAt) && isPendingSale(s))
   const todayRevenue = todaySales.reduce((s, x) => s + x.total, 0)
-  const openDeliveries = deliveries.filter((d) => d.status !== 'livrée' && d.status !== 'annulée')
+  const openDeliveries = deliveries.filter(
+    (d) => d.status !== 'livrée' && d.status !== 'non_livrée' && d.status !== 'annulée',
+  )
   const recentSales = data.sales.filter((s) => s.status !== 'annulée')
 
   const cta = isLivreur ? (
