@@ -1,8 +1,9 @@
-// ECLAT-PLUS — schéma Prisma Phase 2–4
+// ECLAT-PLUS — schéma Prisma Phase 2–5
 // Base : docs/schema-prisma-draft.prisma (Phase 1) + décisions validées.
 // Montants : entiers FCFA (Int). Pas d'e-commerce.
 // Diffs vs draft : voir docs/schema-phase2-diffs.md
 // Phase 4 : deliveryDistrict (quartier), tiktokLiveId optionnel sur Order.
+// Phase 5 : remittanceRequestedAt sur DeliveryPayment (déclaration livreur → confirmation admin).
 
 generator client {
   provider = "prisma-client-js"
@@ -397,6 +398,8 @@ model DeliveryPayment {
   method          PaymentMethod
   amount          Int
   collectedAt     DateTime      @default(now())
+  /// Livreur a demandé le reversement (en attente validation Gérant/Comptable/Admin)
+  remittanceRequestedAt DateTime?
   /// Rempli quand l'argent est reversé en caisse (anti double comptage vente)
   remittedAt      DateTime?
   remittanceTxId  String?
@@ -408,6 +411,7 @@ model DeliveryPayment {
 
   @@index([deliveryId])
   @@index([collectedById, collectedAt])
+  @@index([remittanceRequestedAt])
   @@index([remittedAt])
 }
 

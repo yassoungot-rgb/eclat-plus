@@ -41,7 +41,7 @@ export const ORDER_EDITABLE_STATUSES: OrderStatus[] = [
   'PENDING_CONFIRMATION',
 ];
 
-/** Transitions Phase 4 (sans affectation livreur) */
+/** Transitions Phase 4 (sans affectation livreur) — conservé pour UI commande */
 export const ORDER_PHASE4_TRANSITIONS: Partial<
   Record<OrderStatus, OrderStatus[]>
 > = {
@@ -51,6 +51,33 @@ export const ORDER_PHASE4_TRANSITIONS: Partial<
   PREPARING: ['READY_FOR_DELIVERY', 'CANCELLED'],
   READY_FOR_DELIVERY: ['CANCELLED'],
 };
+
+/**
+ * Pipeline livraison Phase 5 (statut Delivery + Order synchronisés).
+ * Affectation gérée via POST /deliveries/assign (READY → ASSIGNED).
+ */
+export const DELIVERY_STATUS_TRANSITIONS: Partial<
+  Record<OrderStatus, OrderStatus[]>
+> = {
+  READY_FOR_DELIVERY: ['ASSIGNED', 'CANCELLED'],
+  ASSIGNED: ['OUT_FOR_DELIVERY', 'READY_FOR_DELIVERY', 'CANCELLED'],
+  OUT_FOR_DELIVERY: ['DELIVERED', 'DELIVERY_FAILED', 'CANCELLED'],
+  DELIVERY_FAILED: ['RETURNED_TO_STORE', 'OUT_FOR_DELIVERY', 'CANCELLED'],
+  RETURNED_TO_STORE: ['CANCELLED'],
+  DELIVERED: [],
+  CANCELLED: [],
+};
+
+export const ASSIGNMENT_STATUSES = [
+  'ASSIGNED',
+  'ACCEPTED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+  'REASSIGNED',
+] as const;
+export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
 
 export const PAYMENT_STATUSES = [
   'UNPAID',
@@ -72,6 +99,16 @@ export const PAYMENT_METHODS = [
   'BANK_TRANSFER',
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+/** Labels FR moyens de paiement CI */
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  CASH: 'Espèces',
+  WAVE: 'Wave',
+  ORANGE_MONEY: 'Orange Money',
+  MTN_MONEY: 'MTN Money',
+  MOOV_MONEY: 'Moov Money',
+  BANK_TRANSFER: 'Virement',
+};
 
 /** Aligné sur Prisma `StockMovementType` */
 export const STOCK_MOVEMENT_TYPES = [

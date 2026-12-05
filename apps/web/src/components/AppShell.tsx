@@ -5,13 +5,16 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { BRAND_NAME, type AuthUserDto } from '@eclat-plus/shared';
 import {
+  canManageDeliveries,
   canReadCatalog,
   canReadCustomers,
   canReadOrders,
+  canViewDeliveryReports,
   clearSession,
   fetchMe,
   getStoredToken,
   getStoredUser,
+  isCourier,
   logoutRequest,
 } from '@/lib/api';
 
@@ -26,6 +29,12 @@ const NAV: NavItem[] = [
   { href: '/stock/alerts', label: 'Alertes', show: canReadCatalog },
   { href: '/customers', label: 'Clients', show: canReadCustomers },
   { href: '/orders', label: 'Commandes', show: canReadOrders },
+  {
+    href: '/deliveries',
+    label: 'Livraisons',
+    show: (u) => canManageDeliveries(u) || canViewDeliveryReports(u),
+  },
+  { href: '/courier', label: 'Mes courses', show: isCourier },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
