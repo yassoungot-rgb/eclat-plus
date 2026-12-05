@@ -8,6 +8,10 @@ build/
 .next/
 out/
 *.tsbuildinfo
+.expo/
+apps/mobile/.expo/
+apps/mobile/dist/
+web-build/
 
 # Env / secrets
 .env
