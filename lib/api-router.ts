@@ -15,6 +15,9 @@ const REGISTER_MAX = 5
 const FORGOT_WINDOW_MS = 60 * 60 * 1000
 const FORGOT_MAX = 5
 const PASSWORD_RESET_TTL_MS = 24 * 60 * 60 * 1000
+/** Throttle authenticated state-changing API calls (resource exhaustion). */
+const WRITE_WINDOW_MS = 15 * 60 * 1000
+const WRITE_MAX = 120
 
 const CORS_ORIGINS = (
   process.env.CORS_ORIGINS ||
@@ -182,6 +185,17 @@ async function rateLimitForgot(request: Request, username: string): Promise<Resp
   return null
 }
 
+/** Per-user + IP throttle for authenticated writes. */
+async function rateLimitWrite(request: Request, userId: string): Promise<Response | null> {
+  const nowMs = Date.now()
+  const keys = [`write:user:${userId}`, `write:${clientKey(request)}`]
+  for (const key of keys) {
+    const ok = await bumpAttempt(key, nowMs, WRITE_WINDOW_MS, WRITE_MAX)
+    if (!ok) return json(429, { error: 'Trop de modifications. Réessayez plus tard.' })
+  }
+  return null
+}
+
 const REGISTER_PENDING_MESSAGE =
   'Demande enregistrée. Un gérant ou Super Admin doit activer votre compte avant la connexion.'
 
@@ -313,6 +327,17 @@ function mapDelivery(r: Record<string, unknown>) {
   }
 }
 
+/** Staff follow-up view — no customer phone or street address. */
+function mapDeliveryLimited(r: Record<string, unknown>) {
+  const full = mapDelivery(r)
+  return {
+    ...full,
+    customerPhone: '',
+    address: '',
+    note: undefined,
+  }
+}
+
 function mapLivreur(r: Record<string, unknown>) {
   return {
     id: r.id,
@@ -323,10 +348,15 @@ function mapLivreur(r: Record<string, unknown>) {
     contact2: r.contact2,
     idNumber: r.id_number,
     licenseNumber: r.license_number,
-    idPhotoRecto: r.id_photo_recto || undefined,
-    idPhotoVerso: r.id_photo_verso || undefined,
-    licensePhotoRecto: r.license_photo_recto || undefined,
-    licensePhotoVerso: r.license_photo_verso || undefined,
+    // Never echo base64 identity photos in JSON responses (large + sensitive).
+    idPhotoRecto: undefined,
+    idPhotoVerso: undefined,
+    licensePhotoRecto: undefined,
+    licensePhotoVerso: undefined,
+    hasIdPhotoRecto: Boolean(r.id_photo_recto),
+    hasIdPhotoVerso: Boolean(r.id_photo_verso),
+    hasLicensePhotoRecto: Boolean(r.license_photo_recto),
+    hasLicensePhotoVerso: Boolean(r.license_photo_verso),
     activityStartDate: r.activity_start_date,
     emergencyContactName: r.emergency_contact_name,
     emergencyContactPhone: r.emergency_contact_phone,
@@ -690,6 +720,15 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     const roleAccess = await loadRoleAccess()
     const authed = user
 
+    if (method !== 'GET' && method !== 'HEAD' && pathname !== '/api/auth/logout') {
+      const limited = await rateLimitWrite(request, authed.id)
+      if (limited) {
+        const headers = new Headers(limited.headers)
+        securityHeaders(headers, origin)
+        return new Response(limited.body, { status: limited.status, headers })
+      }
+    }
+
     if (method === 'POST' && pathname === '/api/auth/logout') {
       const raw = String(authHeader || '').replace(/^Bearer\s+/i, '')
       await sql('DELETE FROM sessions WHERE token = $1', [raw])
@@ -970,8 +1009,8 @@ export async function handleApiRequest(request: Request): Promise<Response> {
           const dlvId = newId('dlv')
           await q(
             `INSERT INTO deliveries (id, customer_name, customer_phone, address, city, items_json, delivery_fee, total, status,
-              tracking_code, carrier_id, carrier, sale_id, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'en_préparation', $9, $10, $11, $12, $13, $14)`,
+              tracking_code, carrier_id, carrier, sale_id, created_by_id, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'en_préparation', $9, $10, $11, $12, $13, $14, $15)`,
             [
               dlvId,
               typeof body.customerName === 'string' ? body.customerName.trim() || 'Client' : 'Client',
@@ -985,6 +1024,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
               carrierId,
               carrierName,
               id,
+              authed.id,
               t,
               t,
             ],
@@ -1062,36 +1102,44 @@ export async function handleApiRequest(request: Request): Promise<Response> {
     }
 
     // ——— Deliveries ———
-    if (method === 'GET' && pathname === '/api/deliveries/mine') {
-      const denied = requireModule(authed, roleAccess, '/livraisons')
-      if (denied) return withCors(denied, origin)
-      let rows: Record<string, unknown>[]
+    async function loadDeliveriesForViewer(): Promise<{
+      deliveries: ReturnType<typeof mapDelivery>[]
+    }> {
       if (authed.role === 'livreur') {
-        if (!authed.livreurId) return respond(200, { deliveries: [] })
-        rows = await sql<Record<string, unknown>>(
+        if (!authed.livreurId) return { deliveries: [] }
+        const rows = await sql<Record<string, unknown>>(
           'SELECT * FROM deliveries WHERE carrier_id = $1 ORDER BY created_at DESC',
           [authed.livreurId],
         )
-      } else {
-        rows = await sql<Record<string, unknown>>('SELECT * FROM deliveries ORDER BY created_at DESC')
+        return { deliveries: rows.map(mapDelivery) }
       }
-      return respond(200, { deliveries: rows.map(mapDelivery) })
+      if (authed.role === 'admin' || authed.role === 'superadmin') {
+        const rows = await sql<Record<string, unknown>>(
+          'SELECT * FROM deliveries ORDER BY created_at DESC',
+        )
+        return { deliveries: rows.map(mapDelivery) }
+      }
+      // Caisse / other staff: only deliveries they created or sold — still without phone/street.
+      const rows = await sql<Record<string, unknown>>(
+        `SELECT d.* FROM deliveries d
+         LEFT JOIN sales s ON s.id = d.sale_id
+         WHERE d.created_by_id = $1 OR s.seller_id = $1
+         ORDER BY d.created_at DESC`,
+        [authed.id],
+      )
+      return { deliveries: rows.map(mapDeliveryLimited) }
+    }
+
+    if (method === 'GET' && pathname === '/api/deliveries/mine') {
+      const denied = requireModule(authed, roleAccess, '/livraisons')
+      if (denied) return withCors(denied, origin)
+      return respond(200, await loadDeliveriesForViewer())
     }
 
     if (method === 'GET' && pathname === '/api/deliveries') {
       const denied = requireModule(authed, roleAccess, '/livraisons')
       if (denied) return withCors(denied, origin)
-      let rows: Record<string, unknown>[]
-      if (authed.role === 'livreur') {
-        if (!authed.livreurId) return respond(200, { deliveries: [] })
-        rows = await sql<Record<string, unknown>>(
-          'SELECT * FROM deliveries WHERE carrier_id = $1 ORDER BY created_at DESC',
-          [authed.livreurId],
-        )
-      } else {
-        rows = await sql<Record<string, unknown>>('SELECT * FROM deliveries ORDER BY created_at DESC')
-      }
-      return respond(200, { deliveries: rows.map(mapDelivery) })
+      return respond(200, await loadDeliveriesForViewer())
     }
 
     {
@@ -1265,8 +1313,8 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         }
         await q(
           `INSERT INTO deliveries (id, customer_name, customer_phone, address, city, items_json, delivery_fee, total, status,
-            tracking_code, carrier_id, carrier, note, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, 0, $7, 'en_préparation', $8, $9, $10, $11, $12, $13)`,
+            tracking_code, carrier_id, carrier, note, created_by_id, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, 0, $7, 'en_préparation', $8, $9, $10, $11, $12, $13, $14)`,
           [
             dlvId,
             String(body.customerName || '').trim(),
@@ -1279,6 +1327,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
             livreur.id,
             livreur.name,
             typeof body.note === 'string' ? body.note.trim() || null : null,
+            authed.id,
             t,
             t,
           ],
