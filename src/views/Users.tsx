@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Plus, Shield } from 'lucide-react'
+import { PasswordField } from '../components/PasswordField'
 import { useAuth } from '../lib/auth'
 import { useBoutique } from '../lib/store'
 import {
@@ -276,16 +277,14 @@ export function Users() {
                   onChange={(e) => setForm({ ...form, username: e.target.value })}
                 />
               </div>
-              <div className="field">
-                <label>{editId ? 'Nouveau mot de passe' : 'Mot de passe'}</label>
-                <input
-                  type="password"
-                  required={!editId}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                />
-                <span className="field-hint">12+ caractères, maj/min, chiffre, spécial</span>
-              </div>
+              <PasswordField
+                label={editId ? 'Nouveau mot de passe' : 'Mot de passe'}
+                required={!editId}
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                autoComplete="new-password"
+                hint="12+ caractères, maj/min, chiffre, spécial"
+              />
               <div className="field full">
                 <label>Mode d’accès (rôle)</label>
                 <select

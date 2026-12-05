@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router-dom'
+import { PasswordField } from '../components/PasswordField'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { ROLE_LABELS, type UserRole } from '../lib/roles'
@@ -128,18 +129,15 @@ export function Register() {
                 autoComplete="username"
               />
             </div>
-            <div className="field">
-              <label>Mot de passe</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                minLength={12}
-                autoComplete="new-password"
-              />
-              <span className="field-hint">12+ caractères, majuscule, minuscule, chiffre, spécial.</span>
-            </div>
+            <PasswordField
+              label="Mot de passe"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={12}
+              autoComplete="new-password"
+              hint="12+ caractères, majuscule, minuscule, chiffre, spécial."
+            />
 
             <button type="submit" className="btn btn-primary login-submit" disabled={busy}>
               {busy ? 'Envoi…' : 'Envoyer la demande'}
