@@ -1,22 +1,18 @@
-import { readdir, readFile } from 'node:fs/promises'
 import pg from 'pg'
+import { EMBEDDED_MIGRATIONS } from './migrations-data'
+import { pgConnectionConfig } from './pg-config'
 
 /**
  * Apply pending SQL migrations at runtime (idempotent).
- * Build-time migrate.mjs may miss a cold DB; startup must still converge.
+ * Uses embedded SQL so Next.js hosting does not depend on a migrations/ cwd.
  */
 export async function migrateFromEnv(): Promise<void> {
   const url = process.env.DATABASE_URL?.trim() ?? ''
   if (url === '') return
+  if (EMBEDDED_MIGRATIONS.length === 0) return
 
-  const files = (await readdir('migrations').catch(() => []))
-    .filter((f) => f.endsWith('.sql'))
-    .sort()
-  if (files.length === 0) return
-
-  const client = new pg.Client({
-    connectionString: process.env.DATABASE_URL_UNPOOLED?.trim() || url,
-  })
+  const connectionString = process.env.DATABASE_URL_UNPOOLED?.trim() || url
+  const client = new pg.Client(pgConnectionConfig(connectionString))
   await client.connect()
   try {
     await client.query("set lock_timeout = '60s'")
@@ -27,13 +23,13 @@ export async function migrateFromEnv(): Promise<void> {
     const done = new Set(
       (await client.query('select name from schema_migrations')).rows.map((r: { name: string }) => r.name),
     )
-    for (const file of files.filter((f) => !done.has(f))) {
+    for (const { name, sql } of EMBEDDED_MIGRATIONS.filter((m) => !done.has(m.name))) {
       await client.query('begin')
       try {
-        await client.query(await readFile(`migrations/${file}`, 'utf8'))
-        await client.query('insert into schema_migrations (name) values ($1)', [file])
+        await client.query(sql)
+        await client.query('insert into schema_migrations (name) values ($1)', [name])
         await client.query('commit')
-        console.log(`migrate(runtime): applied ${file}`)
+        console.log(`migrate(runtime): applied ${name}`)
       } catch (error) {
         await client.query('rollback')
         throw error

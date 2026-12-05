@@ -1,13 +1,25 @@
 import { readdir, readFile } from 'node:fs/promises'
 import pg from 'pg'
 
+function pgConnectionConfig(connectionString) {
+  const url = connectionString.trim()
+  const local = /localhost|127\.0\.0\.1/i.test(url) || url.includes('sslmode=disable')
+  return {
+    connectionString: url,
+    ssl: local ? undefined : { rejectUnauthorized: false },
+    connectionTimeoutMillis: 15_000,
+  }
+}
+
 const url = process.env.DATABASE_URL?.trim() ?? ''
 const files = (await readdir('migrations').catch(() => [])).filter((f) => f.endsWith('.sql')).sort()
 if (url === '' || files.length === 0) {
   console.log('migrate: nothing to do')
   process.exit(0)
 }
-const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED?.trim() || url })
+const client = new pg.Client(
+  pgConnectionConfig(process.env.DATABASE_URL_UNPOOLED?.trim() || url),
+)
 await client.connect()
 try {
   await client.query("set lock_timeout = '60s'")
@@ -29,5 +41,10 @@ try {
     }
   }
 } finally {
+  try {
+    await client.query('select pg_advisory_unlock(7272741)')
+  } catch {
+    /* ignore */
+  }
   await client.end()
 }
