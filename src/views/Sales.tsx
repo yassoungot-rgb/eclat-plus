@@ -92,7 +92,7 @@ export function Sales() {
     setReceiptSale(result.sale)
     flash(
       result.sale.status === 'en_attente'
-        ? `Vente ${result.sale.id} — hors CA jusqu’à « Livrée ».`
+        ? `Vente ${result.sale.id} — hors CA jusqu’à « Livré et payé ».`
         : `Vente ${result.sale.id} payée.`,
     )
     setLines([{ productId: '', quantity: 1 }])
@@ -113,7 +113,7 @@ export function Sales() {
         <div>
           <h1 className="page-title">Ventes</h1>
           <p className="page-subtitle">
-            Avec livraison : CA après statut « Livrée » (date de création de la vente)
+            Avec livraison : CA après statut « Livré et payé » (date de création de la vente)
           </p>
         </div>
       </header>
@@ -200,8 +200,17 @@ export function Sales() {
           </div>
 
           <label className="checkbox-row" style={{ marginTop: '1rem' }}>
-            <input type="checkbox" checked={withDelivery} onChange={(e) => setWithDelivery(e.target.checked)} />
-            Créer une livraison (vente en attente jusqu’à « Livrée »)
+            <input
+              type="checkbox"
+              checked={withDelivery}
+              onChange={(e) => {
+                const next = e.target.checked
+                setWithDelivery(next)
+                if (next) setPaymentMethod('payer_livraison')
+                else if (paymentMethod === 'payer_livraison') setPaymentMethod('espèces')
+              }}
+            />
+            Créer une livraison (vente en attente jusqu’à « Livré et payé »)
           </label>
 
           {withDelivery && (

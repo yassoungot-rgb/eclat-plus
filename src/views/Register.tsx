@@ -28,7 +28,7 @@ const SIGNUP_MODES: SignupMode[] = [
   {
     role: 'livreur',
     title: 'Mode livraison',
-    summary: 'Suit ses courses et met à jour le statut jusqu’à « livrée ».',
+    summary: 'Suit ses courses et met à jour le statut jusqu’à « livré et payé ».',
   },
 ]
 
