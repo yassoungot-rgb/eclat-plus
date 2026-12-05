@@ -2,8 +2,8 @@ import { useCallback, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { formatFcfa } from '@eclat-plus/shared';
+import { LivreurStatusPicker } from '@/components/livreur-status-picker';
 import {
-  Button,
   Card,
   ErrorBox,
   Input,
@@ -14,7 +14,11 @@ import {
 } from '@/components/ui';
 import { apiFetch, type Delivery } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { STATUS_LABELS } from '@/lib/labels';
+import {
+  STATUS_LABELS,
+  isLivreurLockedStatus,
+  type LivreurStatusValue,
+} from '@/lib/labels';
 import { colors } from '@/lib/theme';
 
 export default function MissionDetailScreen() {
@@ -47,7 +51,7 @@ export default function MissionDetailScreen() {
     }, [load]),
   );
 
-  async function setStatus(status: string) {
+  async function applyStatus(status: LivreurStatusValue) {
     if (!delivery || !token) return;
     setBusy(true);
     setError(null);
@@ -85,6 +89,7 @@ export default function MissionDetailScreen() {
   }
 
   const status = delivery.status;
+  const locked = isLivreurLockedStatus(status);
 
   return (
     <ScreenScroll>
@@ -123,67 +128,38 @@ export default function MissionDetailScreen() {
         ) : null}
         {delivery.note ? <Muted>Note : {delivery.note}</Muted> : null}
         {delivery.paymentConfirmedAt ? (
-          <Muted>Paiement confirmé · {delivery.paymentConfirmedAt.slice(0, 10)}</Muted>
+          <Muted>
+            Paiement confirmé · {delivery.paymentConfirmedAt.slice(0, 10)}
+          </Muted>
         ) : null}
       </Card>
 
-      <Label>Observation</Label>
-      <Input
-        value={notes}
-        onChangeText={setNotes}
-        placeholder="Client absent, paiement Wave…"
-        multiline
-        style={{ minHeight: 72, textAlignVertical: 'top' }}
-      />
-
-      {status === 'en_préparation' ? (
-        <Button
-          title={busy ? '…' : 'Expédier'}
-          onPress={() => void setStatus('expédiée')}
-          disabled={busy}
-        />
-      ) : null}
-
-      {status === 'expédiée' ? (
-        <Button
-          title={busy ? '…' : 'En transit'}
-          onPress={() => void setStatus('en_transit')}
-          disabled={busy}
-        />
-      ) : null}
-
-      {status === 'en_transit' || status === 'expédiée' ? (
-        <View style={{ gap: 8, marginTop: 8 }}>
-          <Button
-            title={busy ? '…' : 'Livrée et payée'}
-            onPress={() => void setStatus('livrée')}
-            disabled={busy}
+      {!locked ? (
+        <>
+          <Label>Observation</Label>
+          <Input
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="Client absent, paiement Wave…"
+            multiline
+            style={{ minHeight: 72, textAlignVertical: 'top' }}
           />
-          <Button
-            title="Non livrée"
-            variant="danger"
-            onPress={() => void setStatus('non_livrée')}
-            disabled={busy}
-          />
-        </View>
-      ) : null}
-
-      {status === 'en_préparation' ? (
-        <View style={{ marginTop: 8 }}>
-          <Button
-            title={busy ? '…' : 'En transit direct'}
-            variant="secondary"
-            onPress={() => void setStatus('en_transit')}
-            disabled={busy}
-          />
-        </View>
-      ) : null}
-
-      {status === 'livrée' || status === 'non_livrée' || status === 'annulée' ? (
+          <Card>
+            <LivreurStatusPicker
+              currentStatus={status}
+              trackingCode={delivery.trackingCode}
+              saleId={delivery.saleId}
+              busy={busy}
+              onConfirm={(next) => applyStatus(next)}
+            />
+          </Card>
+        </>
+      ) : (
         <Muted>
-          Mission clôturée — plus de modification côté livreur.
+          Mission verrouillée (« {STATUS_LABELS[status] ?? status} ») — plus de
+          modification côté livreur.
         </Muted>
-      ) : null}
+      )}
     </ScreenScroll>
   );
 }
