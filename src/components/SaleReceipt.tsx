@@ -26,7 +26,7 @@ export function SaleReceipt({ sale, onClose }: { sale: Sale; onClose: () => void
             <p className="receipt-pending">
               {SALE_STATUS_LABELS.en_attente}
               <span className="receipt-pending-hint">
-                Hors CA jusqu’à statut « Livrée ». Puis CA à la date de cette vente.
+                Hors CA jusqu’à statut « Livré et payé ». Puis CA à la date de cette vente.
               </span>
             </p>
           )}
@@ -36,7 +36,10 @@ export function SaleReceipt({ sale, onClose }: { sale: Sale; onClose: () => void
             <div><span>Heure</span><strong>{format(when, 'HH:mm:ss')}</strong></div>
             <div><span>Vendeur</span><strong>{sale.sellerName || '—'}</strong></div>
             {sale.customerName && <div><span>Client</span><strong>{sale.customerName}</strong></div>}
-            <div><span>Paiement</span><strong>{PAYMENT_LABELS[sale.paymentMethod]}</strong></div>
+            <div>
+              <span>Paiement</span>
+              <strong>{PAYMENT_LABELS[sale.paymentMethod] || sale.paymentMethod}</strong>
+            </div>
           </div>
           <table className="receipt-table">
             <thead>
@@ -70,9 +73,15 @@ export function SaleReceipt({ sale, onClose }: { sale: Sale; onClose: () => void
         </div>
         <div className="modal-actions no-print">
           <button type="button" className="btn btn-ghost" onClick={onClose}>Fermer</button>
-          <button type="button" className="btn btn-primary" onClick={() => window.print()}>
-            <Printer size={16} /> Imprimer
-          </button>
+          {sale.status === 'annulée' ? (
+            <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+              Reçu non imprimable — vente annulée.
+            </p>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={() => window.print()}>
+              <Printer size={16} /> Imprimer
+            </button>
+          )}
         </div>
       </div>
     </div>

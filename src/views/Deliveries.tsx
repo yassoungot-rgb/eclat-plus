@@ -89,8 +89,8 @@ export function Deliveries() {
           <h1 className="page-title">Livraisons</h1>
           <p className="page-subtitle">
             {isLivreur
-              ? 'Vos courses — confirmez le paiement COD séparément du statut'
-              : 'Suivi ECLAT PLUS · paiement COD confirmé explicitement (pas via le seul statut)'}
+              ? 'Vos courses — « Livré et payé » marque aussi la vente comme payée'
+              : 'Suivi ECLAT PLUS · « Livré et payé » passe la vente de « en attente » à « Payée »'}
           </p>
         </div>
         {!isLivreur && (
@@ -183,7 +183,9 @@ export function Deliveries() {
                               flash(
                                 status === 'annulée' && r.sale
                                   ? `Livraison annulée — vente ${r.sale.id} verrouillée.`
-                                  : 'Statut mis à jour.',
+                                  : status === 'livrée' && r.sale?.status === 'payée'
+                                    ? `Livré et payé — vente ${r.sale.id} passée en Payée.`
+                                    : 'Statut mis à jour.',
                               )
                             }}
                           >

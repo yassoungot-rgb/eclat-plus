@@ -87,7 +87,7 @@ export function Reports() {
             <div className="chips" style={{ marginTop: '1rem' }}>
               {Object.entries(report.byPayment).map(([m, amount]) => (
                 <span key={m} className="badge badge-ok">
-                  {PAYMENT_LABELS[m as keyof typeof PAYMENT_LABELS]}: {formatMoney(amount)}
+                  {PAYMENT_LABELS[m as keyof typeof PAYMENT_LABELS] || m}: {formatMoney(amount)}
                 </span>
               ))}
             </div>

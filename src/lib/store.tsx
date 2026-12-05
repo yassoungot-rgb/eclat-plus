@@ -83,17 +83,19 @@ const empty: AppData = {
 
 const Ctx = createContext<BoutiqueStore | null>(null)
 
+const SYNC_POLL_MS = 3000
+
 export function BoutiqueProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth()
+  const { user, canAccess } = useAuth()
   const [data, setData] = useState<AppData>(empty)
   const [loading, setLoading] = useState(false)
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (opts?: { silent?: boolean }) => {
     if (!user) {
       setData(empty)
       return
     }
-    setLoading(true)
+    if (!opts?.silent) setLoading(true)
     try {
       const settled = await Promise.allSettled([
         api<{ products: Product[] }>('/api/products'),
@@ -109,7 +111,7 @@ export function BoutiqueProvider({ children }: { children: ReactNode }) {
       const livreurs = settled[4].status === 'fulfilled' ? settled[4].value.livreurs : []
       setData({ products, sales, deliveries, movements, livreurs, version: 8 })
     } finally {
-      setLoading(false)
+      if (!opts?.silent) setLoading(false)
     }
   }, [user])
 
@@ -117,11 +119,63 @@ export function BoutiqueProvider({ children }: { children: ReactNode }) {
     void refresh()
   }, [refresh])
 
+  // Keep ventes/livraisons in sync across sessions when a livreur updates a delivery.
+  useEffect(() => {
+    if (!user) return
+    const watchesSalesOrDeliveries =
+      canAccess('/ventes') || canAccess('/livraisons') || canAccess('/rapports') || canAccess('/stock')
+    if (!watchesSalesOrDeliveries) return
+
+    let cancelled = false
+    let lastRevision = ''
+    let inFlight = false
+
+    const pullIfChanged = async () => {
+      if (cancelled || inFlight) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      inFlight = true
+      try {
+        const { revision } = await api<{ revision: string }>('/api/sync')
+        if (cancelled || !revision) return
+        if (!lastRevision) {
+          lastRevision = revision
+          return
+        }
+        if (revision !== lastRevision) {
+          lastRevision = revision
+          await refresh({ silent: true })
+        }
+      } catch {
+        /* ignore transient sync errors */
+      } finally {
+        inFlight = false
+      }
+    }
+
+    void pullIfChanged()
+    const timer = window.setInterval(() => {
+      void pullIfChanged()
+    }, SYNC_POLL_MS)
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void pullIfChanged()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [user, canAccess, refresh])
+
   const value = useMemo<BoutiqueStore>(
     () => ({
       data,
       loading,
-      refresh,
+      refresh: () => refresh(),
       lowStockProducts: data.products.filter((p) => p.quantity <= p.lowStockThreshold),
       activeLivreurs: data.livreurs.filter((l) => l.active),
       addProduct: async (input) => {

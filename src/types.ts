@@ -1,7 +1,13 @@
 export type ProductCategory = 'soins' | 'maquillage' | 'parfum' | 'cheveux' | 'corps' | 'autre'
 export type SaleStatus = 'en_attente' | 'payée' | 'annulée'
 export type DeliveryStatus = 'en_préparation' | 'expédiée' | 'en_transit' | 'livrée' | 'annulée'
-export type PaymentMethod = 'espèces' | 'mobile_money' | 'wave' | 'carte' | 'crédit'
+export type PaymentMethod =
+  | 'espèces'
+  | 'mobile_money'
+  | 'wave'
+  | 'carte'
+  | 'crédit'
+  | 'payer_livraison'
 
 export interface Product {
   id: string
@@ -129,7 +135,7 @@ export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
   en_préparation: 'En préparation',
   expédiée: 'Expédiée',
   en_transit: 'En transit',
-  livrée: 'Livrée',
+  livrée: 'Livré et payé',
   annulée: 'Annulée',
 }
 
@@ -139,6 +145,7 @@ export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   wave: 'Wave',
   carte: 'Carte',
   crédit: 'Crédit',
+  payer_livraison: 'Payer à la livraison',
 }
 
 export const SALE_STATUS_LABELS: Record<SaleStatus, string> = {

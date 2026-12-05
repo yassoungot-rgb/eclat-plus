@@ -82,7 +82,7 @@ export const ROLE_ACCESS_MODES: Record<UserRole, RoleAccessMode> = {
   livreur: {
     role: 'livreur',
     title: 'Mode livraison',
-    summary: 'Voit uniquement ses courses et met à jour le statut jusqu’à « livrée ».',
+    summary: 'Voit uniquement ses courses et met à jour le statut jusqu’à « livré et payé ».',
     home: '/livraisons',
     modules: ['/', '/livraisons'],
     required: ['/', '/livraisons'],
