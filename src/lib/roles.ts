@@ -1,4 +1,4 @@
-export type UserRole = 'superadmin' | 'admin' | 'vendeur' | 'magasinier' | 'livreur'
+export type UserRole = 'superadmin' | 'admin' | 'comptable' | 'vendeur' | 'magasinier' | 'livreur'
 export type AppRoute =
   | '/'
   | '/stock'
@@ -7,10 +7,16 @@ export type AppRoute =
   | '/livreurs'
   | '/rapports'
   | '/utilisateurs'
+  | '/finances'
+  | '/fournisseurs'
+  | '/achats'
+  | '/depenses'
+  | '/tresorerie'
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   superadmin: 'Super Admin',
   admin: 'Admin / Gérant',
+  comptable: 'Comptable',
   vendeur: 'Caissière',
   magasinier: 'Magasinier',
   livreur: 'Livreur',
@@ -24,10 +30,23 @@ export const MODULE_LABELS: Record<AppRoute, string> = {
   '/livreurs': 'Livreurs',
   '/rapports': 'Rapports',
   '/utilisateurs': 'Utilisateurs',
+  '/finances': 'Finances',
+  '/fournisseurs': 'Fournisseurs',
+  '/achats': 'Achats',
+  '/depenses': 'Dépenses',
+  '/tresorerie': 'Trésorerie',
 }
 
 export const ALL_MODULES = Object.keys(MODULE_LABELS) as AppRoute[]
 export const ALL_ROLES = Object.keys(ROLE_LABELS) as UserRole[]
+
+const FINANCE_MODULES: AppRoute[] = [
+  '/finances',
+  '/fournisseurs',
+  '/achats',
+  '/depenses',
+  '/tresorerie',
+]
 
 /** Preset access modes — one clear job per role. */
 export interface RoleAccessMode {
@@ -46,20 +65,56 @@ export const ROLE_ACCESS_MODES: Record<UserRole, RoleAccessMode> = {
   superadmin: {
     role: 'superadmin',
     title: 'Mode direction',
-    summary: 'Accès total : boutique, annulation de ventes, utilisateurs et paramètres.',
+    summary: 'Accès total : boutique, finance, annulation de ventes, utilisateurs et paramètres.',
     home: '/',
-    modules: ['/', '/stock', '/ventes', '/livraisons', '/livreurs', '/rapports', '/utilisateurs'],
-    required: ['/', '/stock', '/ventes', '/livraisons', '/livreurs', '/rapports', '/utilisateurs'],
+    modules: [
+      '/',
+      '/stock',
+      '/ventes',
+      '/livraisons',
+      '/livreurs',
+      '/rapports',
+      ...FINANCE_MODULES,
+      '/utilisateurs',
+    ],
+    required: [
+      '/',
+      '/stock',
+      '/ventes',
+      '/livraisons',
+      '/livreurs',
+      '/rapports',
+      ...FINANCE_MODULES,
+      '/utilisateurs',
+    ],
     forbidden: [],
   },
   admin: {
     role: 'admin',
     title: 'Mode gérance',
-    summary: 'Pilote stock, ventes, livraisons, livreurs, rapports et comptes (sauf Super Admin).',
+    summary: 'Pilote stock, ventes, livraisons, finances, rapports et comptes (sauf Super Admin).',
     home: '/',
-    modules: ['/', '/stock', '/ventes', '/livraisons', '/livreurs', '/rapports', '/utilisateurs'],
-    required: ['/', '/utilisateurs'],
+    modules: [
+      '/',
+      '/stock',
+      '/ventes',
+      '/livraisons',
+      '/livreurs',
+      '/rapports',
+      ...FINANCE_MODULES,
+      '/utilisateurs',
+    ],
+    required: ['/', '/utilisateurs', '/finances'],
     forbidden: [],
+  },
+  comptable: {
+    role: 'comptable',
+    title: 'Mode comptabilité',
+    summary: 'Gère fournisseurs, achats, dépenses, trésorerie et bilans financiers.',
+    home: '/finances',
+    modules: ['/', '/rapports', ...FINANCE_MODULES],
+    required: ['/', '/finances', '/tresorerie'],
+    forbidden: ['/utilisateurs', '/livreurs'],
   },
   vendeur: {
     role: 'vendeur',
@@ -68,7 +123,7 @@ export const ROLE_ACCESS_MODES: Record<UserRole, RoleAccessMode> = {
     home: '/ventes',
     modules: ['/', '/stock', '/ventes', '/livraisons', '/rapports'],
     required: ['/', '/ventes'],
-    forbidden: ['/livreurs', '/utilisateurs'],
+    forbidden: ['/livreurs', '/utilisateurs', ...FINANCE_MODULES],
   },
   magasinier: {
     role: 'magasinier',
@@ -77,7 +132,14 @@ export const ROLE_ACCESS_MODES: Record<UserRole, RoleAccessMode> = {
     home: '/stock',
     modules: ['/', '/stock'],
     required: ['/', '/stock'],
-    forbidden: ['/ventes', '/livraisons', '/livreurs', '/rapports', '/utilisateurs'],
+    forbidden: [
+      '/ventes',
+      '/livraisons',
+      '/livreurs',
+      '/rapports',
+      '/utilisateurs',
+      ...FINANCE_MODULES,
+    ],
   },
   livreur: {
     role: 'livreur',
@@ -86,7 +148,7 @@ export const ROLE_ACCESS_MODES: Record<UserRole, RoleAccessMode> = {
     home: '/livraisons',
     modules: ['/', '/livraisons'],
     required: ['/', '/livraisons'],
-    forbidden: ['/stock', '/ventes', '/livreurs', '/rapports', '/utilisateurs'],
+    forbidden: ['/stock', '/ventes', '/livreurs', '/rapports', '/utilisateurs', ...FINANCE_MODULES],
   },
 }
 

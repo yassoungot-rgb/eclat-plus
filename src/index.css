@@ -67,6 +67,18 @@ button, input, select { font: inherit; }
 .stat-label { color: var(--muted); font-size: 0.85rem; }
 .stat-value { font-family: Fraunces, serif; font-size: 1.55rem; margin-top: 0.25rem; }
 .stat-hint { color: var(--muted); font-size: 0.8rem; margin-top: 0.25rem; }
+.finance-bars {
+  display: flex; align-items: flex-end; gap: 0.35rem; min-height: 140px;
+  overflow-x: auto; padding: 0.5rem 0 0.25rem;
+}
+.finance-bar-col { flex: 0 0 18px; display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
+.finance-bar-stack {
+  width: 100%; height: 110px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px;
+}
+.finance-bar { width: 100%; border-radius: 4px 4px 0 0; min-height: 2px; }
+.finance-bar.revenue { background: var(--forest); }
+.finance-bar.expense { background: var(--brand); }
+.finance-bar-label { font-size: 0.65rem; color: var(--muted); writing-mode: horizontal-tb; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .strong { font-weight: 800; }
 .empty { color: var(--muted); padding: 0.8rem 0; }

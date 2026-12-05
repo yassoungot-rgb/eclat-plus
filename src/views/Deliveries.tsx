@@ -16,6 +16,8 @@ import {
   saleStatusBadgeClass,
   type DeliveryStatus,
 } from '../types'
+import { COURIER_SETTLEMENT_LABELS, type CourierSettlementStatus } from '../lib/finance'
+import { api } from '../lib/api'
 import { Toast } from '../components/Toast'
 import { Modal } from '../components/Modal'
 import { SuperAdminPasswordModal } from '../components/SuperAdminPasswordModal'
@@ -33,7 +35,7 @@ const livreurStatuses = ([
 
 export function Deliveries() {
   const { user } = useAuth()
-  const { data, addDelivery, updateDeliveryStatus, confirmDeliveryPayment, activeLivreurs } =
+  const { data, addDelivery, updateDeliveryStatus, confirmDeliveryPayment, activeLivreurs, refresh } =
     useBoutique()
   const isLivreur = user?.role === 'livreur'
   const isSuperAdmin = user?.role === 'superadmin'
@@ -55,6 +57,10 @@ export function Deliveries() {
   )
   const [validatingId, setValidatingId] = useState<string | null>(null)
   const [livreurDraftStatus, setLivreurDraftStatus] = useState<Record<string, DeliveryStatus>>({})
+  const [costTarget, setCostTarget] = useState<Delivery | null>(null)
+  const [courierCost, setCourierCost] = useState(0)
+  const [extraFees, setExtraFees] = useState(0)
+  const [courierSettlement, setCourierSettlement] = useState<CourierSettlementStatus>('non_réglé')
 
   const salesById = useMemo(() => new Map(data.sales.map((s) => [s.id, s])), [data.sales])
 
@@ -298,7 +304,29 @@ export function Deliveries() {
                           {d.customerPhone || d.city || '—'}
                         </div>
                       </td>
-                      <td className="strong">{formatMoney(d.total)}</td>
+                      <td className="strong">
+                        <div>{formatMoney(d.total)}</div>
+                        {canEditStatusInTable && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ marginTop: 4 }}
+                            onClick={() => {
+                              setCostTarget(d)
+                              setCourierCost(d.courierCost || 0)
+                              setExtraFees(d.extraFees || 0)
+                              setCourierSettlement(
+                                (d.courierSettlementStatus as CourierSettlementStatus) || 'non_réglé',
+                              )
+                            }}
+                          >
+                            Frais livreur
+                            {typeof d.courierCost === 'number'
+                              ? ` · marge ${formatMoney((d.deliveryFee || 0) - (d.courierCost || 0) - (d.extraFees || 0))}`
+                              : ''}
+                          </button>
+                        )}
+                      </td>
                       <td>
                         {canEditStatusInTable && !statusLockedForUser ? (
                           <select
@@ -465,6 +493,83 @@ export function Deliveries() {
             setUnlockTarget(null)
           }}
         />
+      )}
+      {costTarget && (
+        <Modal title={`Frais livraison ${costTarget.trackingCode}`} onClose={() => setCostTarget(null)}>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              try {
+                const res = await api<{
+                  deliveryFeeBilled: number
+                  courierCost: number
+                  extraFees: number
+                  deliveryMargin: number
+                }>(`/api/finance/deliveries/${costTarget.id}/costs`, {
+                  method: 'PATCH',
+                  json: {
+                    courierCost,
+                    extraFees,
+                    courierSettlementStatus: courierSettlement,
+                  },
+                })
+                flash(
+                  `Marge livraison : ${formatMoney(res.deliveryMargin)} (facturé ${formatMoney(res.deliveryFeeBilled)})`,
+                )
+                setCostTarget(null)
+                await refresh()
+              } catch (err) {
+                flash(err instanceof Error ? err.message : 'Erreur')
+              }
+            }}
+          >
+            <p className="muted">
+              Facturé au client : {formatMoney(costTarget.deliveryFee || 0)} — ne pas double-compter dans
+              les dépenses.
+            </p>
+            <div className="form-grid">
+              <div className="field">
+                <label>Coût réel livreur</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={courierCost}
+                  onChange={(e) => setCourierCost(Number(e.target.value) || 0)}
+                />
+              </div>
+              <div className="field">
+                <label>Frais supplémentaires</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={extraFees}
+                  onChange={(e) => setExtraFees(Number(e.target.value) || 0)}
+                />
+              </div>
+              <div className="field full">
+                <label>Règlement livreur</label>
+                <select
+                  value={courierSettlement}
+                  onChange={(e) => setCourierSettlement(e.target.value as CourierSettlementStatus)}
+                >
+                  {(Object.keys(COURIER_SETTLEMENT_LABELS) as CourierSettlementStatus[]).map((k) => (
+                    <option key={k} value={k}>
+                      {COURIER_SETTLEMENT_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setCostTarget(null)}>
+                Fermer
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
       <Toast message={toast} />
     </>

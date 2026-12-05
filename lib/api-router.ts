@@ -6,6 +6,7 @@ import { hashPassword, validatePasswordPolicy, verifyPassword } from './password
 import { runtimeEnv } from './runtime-env'
 import { applyRoleModeModules, canToggleRoleModule } from './role-modes'
 import { scrubPlaintextPasswords, seedIfEmpty } from './seed'
+import { handleFinanceRequest } from './finance-router'
 
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12 // 12h
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
@@ -384,6 +385,12 @@ function mapDelivery(r: Record<string, unknown>) {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     deliveredAt: r.delivered_at || undefined,
+    courierCost: Number(r.courier_cost || 0),
+    extraFees: Number(r.extra_fees || 0),
+    courierSettlementStatus: String(r.courier_settlement_status || 'non_réglé'),
+    courierSettledAt: r.courier_settled_at || undefined,
+    courierSettledById: r.courier_settled_by_id || undefined,
+    courierSettledByName: r.courier_settled_by_name || undefined,
   }
 }
 
@@ -2382,6 +2389,16 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       })
       return respond(200, { roleAccess: await loadRoleAccess() })
     }
+
+    const financeResponse = await handleFinanceRequest({
+      method,
+      pathname,
+      request,
+      authed,
+      respond,
+      readJsonBody,
+    })
+    if (financeResponse) return withCors(financeResponse, origin, requestUrl)
 
     return respond(404, { error: 'Not found.' })
   } catch (error) {
