@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { bootstrapAdminFromEnv } from './bootstrap'
-import { ensureDb, sql, sqlOne, withTransaction, type SqlFn } from './db'
+import { DbInitError, ensureDb, sql, sqlOne, withTransaction, type SqlFn } from './db'
 import { migrateFromEnv } from './migrate'
 import { hashPassword, validatePasswordPolicy, verifyPassword } from './passwords'
 import { applyRoleModeModules, canToggleRoleModule } from './role-modes'
@@ -44,7 +44,8 @@ type AuthUser = {
 }
 
 let dbReady: Promise<void> | undefined
-let lastDbInitCode: 'DB_CONNECT' | 'DB_MIGRATE' | 'DB_READY' | undefined
+let lastDbInitCode: 'DB_URL_MISSING' | 'DB_CONNECT' | 'DB_MIGRATE' | 'DB_READY' | undefined
+let lastDbInitReason: string | undefined
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -56,7 +57,13 @@ async function initDbOnce() {
       try {
         await ensureDb()
       } catch (error) {
-        lastDbInitCode = 'DB_CONNECT'
+        if (error instanceof DbInitError) {
+          lastDbInitCode = error.code
+          lastDbInitReason = error.reason
+        } else {
+          lastDbInitCode = 'DB_CONNECT'
+          lastDbInitReason = errorMessage(error)
+        }
         throw error
       }
       try {
@@ -64,6 +71,7 @@ async function initDbOnce() {
         await migrateFromEnv()
       } catch (error) {
         lastDbInitCode = 'DB_MIGRATE'
+        lastDbInitReason = errorMessage(error)
         throw error
       }
       // Seed / scrub / bootstrap must not take the API down if secrets or data conflict.
@@ -83,9 +91,14 @@ async function initDbOnce() {
         console.error('ECLAT PLUS: admin bootstrap failed', error)
       }
       lastDbInitCode = 'DB_READY'
+      lastDbInitReason = undefined
     })().catch((error: unknown) => {
       dbReady = undefined
-      console.error('ECLAT PLUS: DB init failed', lastDbInitCode || 'DB_CONNECT', errorMessage(error))
+      console.error(
+        'ECLAT PLUS: DB init failed',
+        lastDbInitCode || 'DB_CONNECT',
+        lastDbInitReason || errorMessage(error),
+      )
       throw error
     })
   }
@@ -526,11 +539,13 @@ export async function handleApiRequest(request: Request): Promise<Response> {
   try {
     await initDbOnce()
   } catch (error) {
-    console.error('API DB init failed', lastDbInitCode || 'DB_CONNECT', error)
+    console.error('API DB init failed', lastDbInitCode || 'DB_CONNECT', lastDbInitReason, error)
     // Distinguish infra failure from app bugs — login cannot work until DB is ready.
+    // `reason` is a sanitized code only (no hosts, users, or connection strings).
     return respond(503, {
       error: 'Base de données indisponible. Réessayez dans un instant ou contactez un administrateur.',
       code: lastDbInitCode || 'DB_CONNECT',
+      reason: lastDbInitReason || 'unknown',
     })
   }
 
