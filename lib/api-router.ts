@@ -820,6 +820,36 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       })
     }
 
+    // Lightweight change marker so other sessions can refresh ventes/livraisons
+    // as soon as a livreur (or gérant) updates a delivery-linked record.
+    if (method === 'GET' && pathname === '/api/sync') {
+      const denied = requireModule(authed, roleAccess, '/ventes', '/livraisons', '/rapports', '/stock')
+      if (denied) return withCors(denied, origin, requestUrl)
+      const [deliveries, sales, products, movements] = await Promise.all([
+        sqlOne<{ c: string; t: string | null }>(
+          `SELECT COUNT(*)::text AS c, COALESCE(MAX(updated_at), '') AS t FROM deliveries`,
+        ),
+        sqlOne<{ c: string; t: string | null }>(
+          `SELECT COUNT(*)::text AS c,
+                  COALESCE(MAX(COALESCE(cancelled_at, paid_at, created_at)), '') AS t
+           FROM sales`,
+        ),
+        sqlOne<{ c: string; t: string | null }>(
+          `SELECT COUNT(*)::text AS c, COALESCE(MAX(updated_at), '') AS t FROM products`,
+        ),
+        sqlOne<{ c: string; t: string | null }>(
+          `SELECT COUNT(*)::text AS c, COALESCE(MAX(created_at), '') AS t FROM movements`,
+        ),
+      ])
+      const revision = [
+        `d:${deliveries?.c || '0'}:${deliveries?.t || ''}`,
+        `s:${sales?.c || '0'}:${sales?.t || ''}`,
+        `p:${products?.c || '0'}:${products?.t || ''}`,
+        `m:${movements?.c || '0'}:${movements?.t || ''}`,
+      ].join('|')
+      return respond(200, { revision })
+    }
+
     // ——— Products ———
     if (method === 'GET' && pathname === '/api/products') {
       const denied = requireModule(authed, roleAccess, '/stock', '/ventes', '/rapports')

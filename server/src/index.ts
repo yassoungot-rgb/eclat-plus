@@ -462,6 +462,38 @@ app.get('/api/bootstrap', auth, (req, res) => {
   })
 })
 
+/** Change marker for live ventes/livraisons refresh across sessions. */
+app.get(
+  '/api/sync',
+  auth,
+  requireModule('/ventes', '/livraisons', '/rapports', '/stock'),
+  (_req, res) => {
+    const deliveries = db
+      .prepare(`SELECT COUNT(*) AS c, COALESCE(MAX(updated_at), '') AS t FROM deliveries`)
+      .get() as { c: number; t: string }
+    const sales = db
+      .prepare(
+        `SELECT COUNT(*) AS c,
+                COALESCE(MAX(COALESCE(cancelled_at, paid_at, created_at)), '') AS t
+         FROM sales`,
+      )
+      .get() as { c: number; t: string }
+    const products = db
+      .prepare(`SELECT COUNT(*) AS c, COALESCE(MAX(updated_at), '') AS t FROM products`)
+      .get() as { c: number; t: string }
+    const movements = db
+      .prepare(`SELECT COUNT(*) AS c, COALESCE(MAX(created_at), '') AS t FROM movements`)
+      .get() as { c: number; t: string }
+    const revision = [
+      `d:${deliveries?.c ?? 0}:${deliveries?.t || ''}`,
+      `s:${sales?.c ?? 0}:${sales?.t || ''}`,
+      `p:${products?.c ?? 0}:${products?.t || ''}`,
+      `m:${movements?.c ?? 0}:${movements?.t || ''}`,
+    ].join('|')
+    res.json({ revision })
+  },
+)
+
 app.get('/api/products', auth, requireModule('/stock', '/ventes', '/rapports'), (req, res) => {
   const user = reqUser(req)
   const includeCost =
