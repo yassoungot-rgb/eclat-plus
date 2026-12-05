@@ -779,6 +779,15 @@ async function main() {
 
   // Comptes démo catalogue / RBAC (dev only — mots de passe documentés .env.example)
   await upsertUserWithRole({
+    username: process.env.SEED_ADMIN_USERNAME?.trim() || 'admin',
+    password: process.env.SEED_ADMIN_PASSWORD?.trim() || 'admin123',
+    name: process.env.SEED_ADMIN_NAME?.trim() || 'Admin ECLAT-PLUS',
+    email: process.env.SEED_ADMIN_EMAIL?.trim() || 'admin@eclat-plus.local',
+    roleCode: 'ADMIN',
+    roles: allRoles,
+  });
+
+  await upsertUserWithRole({
     username: process.env.SEED_STOCK_USERNAME?.trim() || 'stock',
     password: process.env.SEED_STOCK_PASSWORD?.trim() || 'stock123',
     name: 'Koffi Stock',
@@ -880,8 +889,9 @@ async function main() {
 
   console.log('✅ Seed terminé');
   console.log(`   Super Admin : ${username}`);
+  console.log('   Admin : admin (voir .env.example)');
   console.log('   Stock Manager : stock (voir .env.example)');
-  console.log('   Agent commercial : vendeur (voir .env.example)');
+  console.log('   Agent commercial / Caissière : vendeur (voir .env.example)');
   console.log('   Livreurs : livreur / livreur2');
   console.log('   Gérant : gerant · Comptable : comptable');
   console.log('   Catalogue + clients / commandes / livraisons démo Phase 5–6');

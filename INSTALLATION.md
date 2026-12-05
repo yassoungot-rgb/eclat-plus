@@ -51,14 +51,17 @@ pnpm dev
 
 Documentés dans [`.env.example`](./.env.example) — **jamais** committer un vrai `.env`.
 
-| Identifiant | Mot de passe (exemple) | Rôle |
-|-------------|------------------------|------|
-| `Yass2` | `Yass@76660845` | SUPER_ADMIN |
-| `gerant` | `gerant123` | MANAGER |
-| `vendeur` | `vendeur123` | SALES_AGENT |
-| `stock` | `stock123` | STOCK_MANAGER |
-| `livreur` | `livreur123` | DELIVERY |
-| `comptable` | `comptable123` | ACCOUNTANT |
+| Identifiant | Mot de passe (exemple) | Rôle | Mode page de garde |
+|-------------|------------------------|------|--------------------|
+| `Yass2` | `Yass@76660845` | SUPER_ADMIN | Super Admin |
+| `admin` | `admin123` | ADMIN | Admin |
+| `gerant` | `gerant123` | MANAGER | Gérant |
+| `vendeur` | `vendeur123` | SALES_AGENT | Caissière |
+| `stock` | `stock123` | STOCK_MANAGER | — |
+| `livreur` | `livreur123` | DELIVERY | Livreur |
+| `comptable` | `comptable123` | ACCOUNTANT | — |
+
+Sur `/login`, le menu **Mode d’accès** (liste déroulante) préremplit l’identifiant et le mot de passe pour Super Admin, Admin, Livreur, Caissière et Gérant.
 
 ## Tests
 
