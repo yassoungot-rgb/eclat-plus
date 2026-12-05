@@ -110,10 +110,10 @@ Couvre : création produit, entrée stock, sortie refusée si insuffisant, alert
 ## Structure
 
 ```text
-apps/api          NestJS — auth JWT, catalogue, stocks, clients, commandes, livraisons, finances, rapports, Swagger
-apps/web          Next.js — login + catalogue / stocks / clients / commandes / livraisons / finances / rapports
+apps/api          NestJS — auth JWT, catalogue, stocks, clients, fournisseurs, achats, commandes, livraisons, finances, rapports, Swagger
+apps/web          Next.js — login + catalogue / stocks / clients / fournisseurs / achats / commandes / livraisons / finances / rapports
 apps/mobile       Expo — livreur + modules lecture selon rôles (Phase 8)
-packages/shared   Enums / helpers FCFA / stock / commandes / livraisons / finances
+packages/shared   Enums / helpers FCFA / stock / commandes / achats / livraisons / finances
 prisma/           Schéma, migrations, seed
 legacy/           Ancien prototype (source migration)
 tooling/scripts/  Plan migration SQLite → Postgres
@@ -123,7 +123,6 @@ docs/             Notes techniques repo
 ## Phase 8 — Mobile Expo
 
 Voir [`apps/mobile/README.md`](./apps/mobile/README.md) : Expo Go, `EXPO_PUBLIC_API_URL`, écrans par rôle, typecheck.
-
 
 ## Migration depuis le prototype
 
@@ -180,3 +179,12 @@ Déploiement prod, migration legacy complète, multi-caisses.
 - Livreur : missions `/courier` (statut, encaissement CI, reversement)
 - Autres rôles : modules lecture branchés API selon permissions (pas de placeholders)
 - Config : `EXPO_PUBLIC_API_URL` · README : `apps/mobile/README.md`
+
+## Fournisseurs & achats
+
+- API : `/suppliers`, `/purchases` (+ `/order`, `/receive`, `/cancel`, `/payments`, `/debts`)
+- Réception → `StockMovement.IN` transactionnel lié à l’achat ; dette `amountDue = totalCost − amountPaid`
+- Lien optionnel dépense (`Expense.purchaseId` / `recordExpense`) sans double sortie caisse
+- UI : `/suppliers`, `/purchases` (+ création / détail)
+- RBAC : Admin / Gérant / Stock Manager (écriture) · Comptable (lecture + paiement)
+- Détails : Project store `docs/suppliers-purchases-runbook.md`

@@ -10,12 +10,14 @@ import { OrdersModule } from './orders/orders.module';
 import { DeliveriesModule } from './deliveries/deliveries.module';
 import { FinanceModule } from './finance/finance.module';
 import { ReportsModule } from './reports/reports.module';
+import { SuppliersModule } from './suppliers/suppliers.module';
+import { PurchasesModule } from './purchases/purchases.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['.env', '../../.env'],
+      envFilePath: ['.env', '../../.env', '../../prisma/.env'],
     }),
     PrismaModule,
     AuthModule,
@@ -27,6 +29,8 @@ import { ReportsModule } from './reports/reports.module';
     DeliveriesModule,
     FinanceModule,
     ReportsModule,
+    SuppliersModule,
+    PurchasesModule,
   ],
 })
 export class AppModule {}

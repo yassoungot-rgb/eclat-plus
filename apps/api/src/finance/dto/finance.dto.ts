@@ -72,6 +72,14 @@ export class CreateExpenseDto {
   @MaxLength(1000)
   receiptUrl?: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Lier à une commande d’achat (met à jour amountPaid — un seul OUT caisse)',
+  })
+  @IsOptional()
+  @IsString()
+  purchaseId?: string;
+
   @ApiPropertyOptional({ description: 'YYYY-MM-DD' })
   @IsOptional()
   @IsDateString()
