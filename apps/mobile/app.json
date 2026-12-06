@@ -2,7 +2,7 @@
   "expo": {
     "name": "ECLAT-PLUS",
     "slug": "eclat-plus",
-    "version": "0.10.5",
+    "version": "0.10.7",
     "orientation": "portrait",
     "scheme": "eclatplus",
     "userInterfaceStyle": "light",
@@ -23,7 +23,7 @@
         "backgroundColor": "#faf6f1"
       },
       "package": "ci.eclatplus.mobile",
-      "versionCode": 9,
+      "versionCode": 11,
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE"

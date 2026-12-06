@@ -11,6 +11,12 @@ export type LivreurSituationDuJour = {
   annulées: LivreurSituationBucket;
   nonLivrées: LivreurSituationBucket;
   fraisLivraison: { count: number; total: number };
+  /** Cumul ventes confirmées (brut, avant déduction frais). */
+  ventesCumul: number;
+  /** Frais déduits des confirmées uniquement. */
+  fraisDeduits: number;
+  /** ventesCumul − fraisDeduits (jamais négatif). */
+  netAprèsFrais: number;
 };
 
 export type LivreurSituationDeliveryInput = {
@@ -23,7 +29,7 @@ export type LivreurSituationDeliveryInput = {
   saleTotal?: number | null;
 };
 
-function dayKey(iso: string | null | undefined): string | null {
+export function dayKey(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const key = String(iso).slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : null;
@@ -31,6 +37,22 @@ function dayKey(iso: string | null | undefined): string | null {
 
 export function todayKey(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
+}
+
+/** Jour de validation livreur : deliveredAt, sinon updatedAt, sinon createdAt. */
+export function validationDayKey(d: {
+  deliveredAt?: string | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}): string | null {
+  return dayKey(d.deliveredAt) || dayKey(d.updatedAt) || dayKey(d.createdAt);
+}
+
+export function shiftDayKey(day: string, deltaDays: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d!));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
 }
 
 export function isDeliveryOnDay(
@@ -60,6 +82,7 @@ export function computeLivreurSituationDuJour(
   const nonLivrées = emptyBucket();
   let fraisCount = 0;
   let fraisTotal = 0;
+  let fraisDeduits = 0;
 
   for (const d of deliveries) {
     if (!isDeliveryOnDay(d, day)) continue;
@@ -74,6 +97,7 @@ export function computeLivreurSituationDuJour(
     if (d.status === 'livrée') {
       confirmées.count += 1;
       confirmées.salesTotal += saleTotal;
+      fraisDeduits += fee;
     } else if (d.status === 'annulée') {
       annulées.count += 1;
       annulées.salesTotal += saleTotal;
@@ -83,11 +107,17 @@ export function computeLivreurSituationDuJour(
     }
   }
 
+  const ventesCumul = confirmées.salesTotal;
+  const netAprèsFrais = Math.max(0, ventesCumul - fraisDeduits);
+
   return {
     date: day,
     confirmées,
     annulées,
     nonLivrées,
     fraisLivraison: { count: fraisCount, total: fraisTotal },
+    ventesCumul,
+    fraisDeduits,
+    netAprèsFrais,
   };
 }
