@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
+import {
+  AccessModePicker,
+  type AccessModeId,
+} from '@/components/access-mode-picker';
 import { LinearGradientFallback } from '@/components/gradient';
 import {
   BrandTitle,
@@ -24,12 +28,15 @@ import { colors } from '@/lib/theme';
 export default function LoginScreen() {
   const { ready, token, user, login } = useAuth();
   const router = useRouter();
+  const [accessMode, setAccessMode] = useState<AccessModeId>('livreur');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [apiUrl, setApiUrlField] = useState(DEFAULT_API_URL);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [health, setHealth] = useState<string | null>(null);
+
+  const showApiUrl = accessMode === 'superadmin';
 
   useEffect(() => {
     void initApiUrl().then((url) => setApiUrlField(url));
@@ -44,11 +51,14 @@ export default function LoginScreen() {
     setError(null);
     setHealth(null);
     try {
-      await setApiUrl(apiUrl);
+      // Non–Super Admin always uses the persisted / default live API URL.
+      const urlToUse = showApiUrl ? apiUrl : getApiUrl() || DEFAULT_API_URL;
+      await setApiUrl(urlToUse);
       const h = await healthCheck();
-      setHealth(h.ok ? `API OK · ${h.service || 'eclat-plus'}` : 'API indisponible');
+      if (showApiUrl) {
+        setHealth(h.ok ? `API OK · ${h.service || 'eclat-plus'}` : 'API indisponible');
+      }
       const u = await login(username, password);
-      // roleAccess is refreshed inside login(); livreur → courier, sinon boutique
       router.replace(u.role === 'livreur' ? '/courier' : '/boutique');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Connexion impossible');
@@ -67,14 +77,27 @@ export default function LoginScreen() {
         <BrandTitle subtitle="GEST-ECLAT+ · Côte d’Ivoire" />
         <View style={styles.panel}>
           <ErrorBox message={error} />
-          <Label>URL API</Label>
-          <Input
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={apiUrl}
-            onChangeText={setApiUrlField}
-            placeholder="https://eclat-plus.apps.grok.bot/api"
+          <Label>Mode d’accès</Label>
+          <AccessModePicker
+            value={accessMode}
+            onChange={(mode) => {
+              setAccessMode(mode);
+              setError(null);
+              setHealth(null);
+            }}
           />
+          {showApiUrl ? (
+            <>
+              <Label>URL API</Label>
+              <Input
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={apiUrl}
+                onChangeText={setApiUrlField}
+                placeholder="https://eclat-plus.apps.grok.bot/api"
+              />
+            </>
+          ) : null}
           <Label>Identifiant</Label>
           <Input
             autoCapitalize="none"
@@ -94,7 +117,9 @@ export default function LoginScreen() {
           <Button
             title={busy ? 'Connexion…' : 'Se connecter'}
             onPress={() => void onSubmit()}
-            disabled={busy || !username || !password || !apiUrl}
+            disabled={
+              busy || !username || !password || (showApiUrl && !apiUrl)
+            }
           />
           <Button
             title="Demande d’accès"
@@ -106,12 +131,16 @@ export default function LoginScreen() {
             variant="ghost"
             onPress={() => router.push('/forgot-password')}
           />
-          <Muted>
-            Défaut : {DEFAULT_API_URL}
-            {'\n'}
-            Actuelle : {getApiUrl()}
-            {health ? `\n${health}` : ''}
-          </Muted>
+          {showApiUrl ? (
+            <Muted>
+              Défaut : {DEFAULT_API_URL}
+              {'\n'}
+              Actuelle : {getApiUrl()}
+              {health ? `\n${health}` : ''}
+            </Muted>
+          ) : (
+            <Muted>Mode : connexion à l’API ECLAT-PLUS live</Muted>
+          )}
         </View>
       </KeyboardAvoidingView>
     </Screen>
