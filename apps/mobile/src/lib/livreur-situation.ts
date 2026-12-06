@@ -23,7 +23,7 @@ export type LivreurSituationDeliveryInput = {
   saleTotal?: number | null;
 };
 
-function dayKey(iso: string | null | undefined): string | null {
+export function dayKey(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const key = String(iso).slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : null;
@@ -31,6 +31,22 @@ function dayKey(iso: string | null | undefined): string | null {
 
 export function todayKey(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
+}
+
+/** Jour de validation livreur : deliveredAt, sinon updatedAt, sinon createdAt. */
+export function validationDayKey(d: {
+  deliveredAt?: string | null;
+  updatedAt?: string | null;
+  createdAt?: string | null;
+}): string | null {
+  return dayKey(d.deliveredAt) || dayKey(d.updatedAt) || dayKey(d.createdAt);
+}
+
+export function shiftDayKey(day: string, deltaDays: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d!));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
 }
 
 export function isDeliveryOnDay(

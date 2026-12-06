@@ -4,6 +4,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
   type AppStateStatus,
 } from 'react-native';
@@ -33,6 +34,9 @@ import {
 } from '@/lib/labels';
 import {
   computeLivreurSituationDuJour,
+  shiftDayKey,
+  todayKey,
+  validationDayKey,
   type LivreurSituationDuJour,
 } from '@/lib/livreur-situation';
 import { colors, courierZones } from '@/lib/theme';
@@ -51,6 +55,7 @@ export default function CourierMissionsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [validatedDay, setValidatedDay] = useState(todayKey);
   const seenRef = useRef(seenIds);
   seenRef.current = seenIds;
 
@@ -152,9 +157,11 @@ export default function CourierMissionsScreen() {
   }
 
   const pending = deliveries.filter((d) => !isLivreurLockedStatus(d.status));
-  const done = deliveries.filter((d) =>
+  const doneAll = deliveries.filter((d) =>
     (COURIER_DONE_STATUSES as readonly string[]).includes(d.status),
   );
+  const done = doneAll.filter((d) => validationDayKey(d) === validatedDay);
+  const isTodayValidated = validatedDay === todayKey();
   const newCount = seenReady ? countNewDeliveries(deliveries, seenIds) : 0;
 
   return (
@@ -305,7 +312,7 @@ export default function CourierMissionsScreen() {
         )}
       </View>
 
-      {/* 3 — Validées (black / charcoal) */}
+      {/* 3 — Validées (black / charcoal), filtrées par jour */}
       <View
         style={[
           styles.zone,
@@ -328,7 +335,73 @@ export default function CourierMissionsScreen() {
             <Text style={styles.countPillText}>{done.length}</Text>
           </View>
         </View>
-        {done.length === 0 ? <Muted>Aucune course verrouillée.</Muted> : null}
+        <View style={{ marginBottom: 8 }}>
+          <Muted>
+            {isTodayValidated
+              ? 'Aujourd’hui (par défaut). Choisissez une date pour un autre jour.'
+              : `Jour sélectionné · ${validatedDay}`}
+          </Muted>
+        </View>
+        <View style={styles.dateRow}>
+          <Pressable
+            onPress={() => setValidatedDay((d) => shiftDayKey(d, -1))}
+            style={({ pressed }) => [
+              styles.dateNav,
+              { opacity: pressed ? 0.75 : 1 },
+            ]}
+            accessibilityLabel="Jour précédent"
+          >
+            <Text style={styles.dateNavText}>‹</Text>
+          </Pressable>
+          <TextInput
+            value={validatedDay}
+            onChangeText={(t) => {
+              const next = t.trim();
+              if (/^\d{4}-\d{2}-\d{2}$/.test(next)) setValidatedDay(next);
+              else if (next.length <= 10) setValidatedDay(next);
+            }}
+            onBlur={() => {
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(validatedDay)) {
+                setValidatedDay(todayKey());
+              }
+            }}
+            keyboardType="numbers-and-punctuation"
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="AAAA-MM-JJ"
+            placeholderTextColor={colors.muted}
+            style={styles.dateInput}
+            accessibilityLabel="Date des livraisons validées"
+          />
+          <Pressable
+            onPress={() => setValidatedDay((d) => shiftDayKey(d, 1))}
+            style={({ pressed }) => [
+              styles.dateNav,
+              { opacity: pressed ? 0.75 : 1 },
+            ]}
+            accessibilityLabel="Jour suivant"
+          >
+            <Text style={styles.dateNavText}>›</Text>
+          </Pressable>
+          {!isTodayValidated ? (
+            <Pressable
+              onPress={() => setValidatedDay(todayKey())}
+              style={({ pressed }) => [
+                styles.todayBtn,
+                { opacity: pressed ? 0.85 : 1 },
+              ]}
+            >
+              <Text style={styles.todayBtnText}>Aujourd’hui</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {done.length === 0 ? (
+          <Muted>
+            {isTodayValidated
+              ? 'Aucune course validée aujourd’hui.'
+              : `Aucune course validée le ${validatedDay}.`}
+          </Muted>
+        ) : null}
         {done.map((d) => (
           <Pressable
             key={d.id}
@@ -342,7 +415,7 @@ export default function CourierMissionsScreen() {
               {STATUS_LABELS[d.status] ?? d.status} · {d.trackingCode}
             </Text>
             <Text style={styles.name}>{d.customerName}</Text>
-            <Muted>Verrouillé</Muted>
+            <Muted>Verrouillé · {validationDayKey(d)}</Muted>
             <Text style={[styles.total, { color: colors.logoBlack }]}>
               {formatFcfa(d.total)}
             </Text>
@@ -518,5 +591,52 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope_500Medium',
     fontSize: 12,
     color: colors.muted,
+  },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+    flexWrap: 'wrap',
+  },
+  dateNav: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.logoBlack,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateNavText: {
+    fontFamily: 'Fraunces_600SemiBold',
+    fontSize: 22,
+    color: colors.white,
+    lineHeight: 26,
+  },
+  dateInput: {
+    flexGrow: 1,
+    minWidth: 120,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    paddingHorizontal: 12,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 15,
+    color: colors.ink,
+  },
+  todayBtn: {
+    height: 40,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: colors.logoRed,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  todayBtnText: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 13,
+    color: colors.white,
   },
 });
