@@ -1,0 +1,15 @@
+.env
+.env.local
+.expo/
+dist/
+web-build/
+android/
+ios/
+credentials/
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+*.orig.*
+node_modules/
