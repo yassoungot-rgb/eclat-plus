@@ -33,6 +33,8 @@ android/build
 android/local.properties
 android/captures
 *.apk
+!public/downloads/
+!public/downloads/*.apk
 *.aab
 .idea
 .DS_Store
