@@ -71,6 +71,7 @@ export function Deliveries() {
   const [courierCost, setCourierCost] = useState(0)
   const [extraFees, setExtraFees] = useState(0)
   const [courierSettlement, setCourierSettlement] = useState<CourierSettlementStatus>('non_réglé')
+  const [situationDay, setSituationDay] = useState(todayKey)
   const [validatedDay, setValidatedDay] = useState(todayKey)
 
   const salesById = useMemo(() => new Map(data.sales.map((s) => [s.id, s])), [data.sales])
@@ -110,6 +111,7 @@ export function Deliveries() {
   }, [isLivreur, myDeliveries, filter, livreurPending, livreurValidatedForDay])
 
   const isTodayValidated = validatedDay === todayKey()
+  const isTodaySituation = situationDay === todayKey()
 
   const livreurSituation = useMemo(() => {
     if (!isLivreur) return null
@@ -123,8 +125,9 @@ export function Deliveries() {
         deliveredAt: d.deliveredAt,
         saleTotal: d.saleId ? salesById.get(d.saleId)?.total ?? null : null,
       })),
+      situationDay,
     )
-  }, [isLivreur, myDeliveries, salesById])
+  }, [isLivreur, myDeliveries, salesById, situationDay])
 
   function draftStatusFor(d: Delivery): DeliveryStatus {
     return livreurDraftStatus[d.id] || d.status
@@ -223,13 +226,63 @@ export function Deliveries() {
           <div className="panel-header">
             <h2 className="panel-title">Situation journalière</h2>
             <span className="muted" style={{ fontSize: '0.85rem' }}>
-              {todayLabel()}
+              {isTodaySituation ? todayLabel() : situationDay}
             </span>
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: '0.5rem',
+              marginBottom: '0.75rem',
+            }}
+          >
+            <span className="muted" style={{ fontSize: '0.85rem' }}>
+              {isTodaySituation
+                ? 'Aujourd’hui (par défaut)'
+                : `Jour · ${situationDay}`}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setSituationDay((d) => shiftDayKey(d, -1))}
+              aria-label="Jour précédent (situation)"
+            >
+              ‹
+            </button>
+            <input
+              type="date"
+              value={situationDay}
+              onChange={(e) => {
+                const next = e.target.value
+                if (/^\d{4}-\d{2}-\d{2}$/.test(next)) setSituationDay(next)
+              }}
+              style={{ maxWidth: '11rem' }}
+              aria-label="Date de la situation journalière"
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setSituationDay((d) => shiftDayKey(d, 1))}
+              aria-label="Jour suivant (situation)"
+            >
+              ›
+            </button>
+            {!isTodaySituation && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSituationDay(todayKey())}
+              >
+                Aujourd’hui
+              </button>
+            )}
           </div>
           <section className="stats-row" style={{ marginBottom: 0 }}>
             <article className="stat">
-              <div className="stat-label">Confirmées</div>
-              <div className="stat-value">{formatMoney(livreurSituation.confirmées.salesTotal)}</div>
+              <div className="stat-label">Confirmées (brut)</div>
+              <div className="stat-value">{formatMoney(livreurSituation.ventesCumul)}</div>
               <div className="stat-hint">{livreurSituation.confirmées.count} livré et payé</div>
             </article>
             <article className="stat">
@@ -245,9 +298,19 @@ export function Deliveries() {
               </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Frais de livraison</div>
-              <div className="stat-value">{formatMoney(livreurSituation.fraisLivraison.total)}</div>
-              <div className="stat-hint">{livreurSituation.fraisLivraison.count} course(s)</div>
+              <div className="stat-label">Frais déduits</div>
+              <div className="stat-value">{formatMoney(livreurSituation.fraisDeduits)}</div>
+              <div className="stat-hint">
+                sur confirmées · jour {formatMoney(livreurSituation.fraisLivraison.total)}
+              </div>
+            </article>
+            <article className="stat">
+              <div className="stat-label">Net après frais</div>
+              <div className="stat-value">{formatMoney(livreurSituation.netAprèsFrais)}</div>
+              <div className="stat-hint">
+                {formatMoney(livreurSituation.ventesCumul)} −{' '}
+                {formatMoney(livreurSituation.fraisDeduits)}
+              </div>
             </article>
           </section>
         </section>
