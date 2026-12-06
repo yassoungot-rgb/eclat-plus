@@ -11,6 +11,12 @@ export type LivreurSituationDuJour = {
   annulées: LivreurSituationBucket;
   nonLivrées: LivreurSituationBucket;
   fraisLivraison: { count: number; total: number };
+  /** Cumul ventes confirmées (brut, avant déduction frais). */
+  ventesCumul: number;
+  /** Frais déduits des confirmées uniquement. */
+  fraisDeduits: number;
+  /** ventesCumul − fraisDeduits (jamais négatif). */
+  netAprèsFrais: number;
 };
 
 export type LivreurSituationDeliveryInput = {
@@ -76,6 +82,7 @@ export function computeLivreurSituationDuJour(
   const nonLivrées = emptyBucket();
   let fraisCount = 0;
   let fraisTotal = 0;
+  let fraisDeduits = 0;
 
   for (const d of deliveries) {
     if (!isDeliveryOnDay(d, day)) continue;
@@ -90,6 +97,7 @@ export function computeLivreurSituationDuJour(
     if (d.status === 'livrée') {
       confirmées.count += 1;
       confirmées.salesTotal += saleTotal;
+      fraisDeduits += fee;
     } else if (d.status === 'annulée') {
       annulées.count += 1;
       annulées.salesTotal += saleTotal;
@@ -99,11 +107,17 @@ export function computeLivreurSituationDuJour(
     }
   }
 
+  const ventesCumul = confirmées.salesTotal;
+  const netAprèsFrais = Math.max(0, ventesCumul - fraisDeduits);
+
   return {
     date: day,
     confirmées,
     annulées,
     nonLivrées,
     fraisLivraison: { count: fraisCount, total: fraisTotal },
+    ventesCumul,
+    fraisDeduits,
+    netAprèsFrais,
   };
 }

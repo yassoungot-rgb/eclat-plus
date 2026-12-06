@@ -55,6 +55,7 @@ export default function CourierMissionsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [situationDay, setSituationDay] = useState(todayKey);
   const [validatedDay, setValidatedDay] = useState(todayKey);
   const seenRef = useRef(seenIds);
   seenRef.current = seenIds;
@@ -86,10 +87,11 @@ export default function CourierMissionsScreen() {
           updatedAt: d.updatedAt,
           deliveredAt: d.deliveredAt,
         })),
+        situationDay,
       );
       try {
         const sit = await apiFetch<{ situation: LivreurSituationDuJour }>(
-          '/deliveries/mine/situation-du-jour',
+          `/deliveries/mine/situation-du-jour?date=${encodeURIComponent(situationDay)}`,
           { token },
         );
         if (sit?.situation) nextSituation = sit.situation;
@@ -108,7 +110,7 @@ export default function CourierMissionsScreen() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
     }
-  }, [token, seenReady]);
+  }, [token, seenReady, situationDay]);
 
   useFocusEffect(
     useCallback(() => {
@@ -162,6 +164,7 @@ export default function CourierMissionsScreen() {
   );
   const done = doneAll.filter((d) => validationDayKey(d) === validatedDay);
   const isTodayValidated = validatedDay === todayKey();
+  const isTodaySituation = situationDay === todayKey();
   const newCount = seenReady ? countNewDeliveries(deliveries, seenIds) : 0;
 
   return (
@@ -211,12 +214,71 @@ export default function CourierMissionsScreen() {
           >
             Situation journalière
           </Text>
-          <Muted>Aujourd’hui · {situation.date}</Muted>
+          <View style={{ marginBottom: 8 }}>
+            <Muted>
+              {isTodaySituation
+                ? 'Aujourd’hui (par défaut). Choisissez une date pour un autre jour.'
+                : `Jour sélectionné · ${situationDay}`}
+            </Muted>
+          </View>
+          <View style={styles.dateRow}>
+            <Pressable
+              onPress={() => setSituationDay((d) => shiftDayKey(d, -1))}
+              style={({ pressed }) => [
+                styles.dateNav,
+                { opacity: pressed ? 0.75 : 1 },
+              ]}
+              accessibilityLabel="Jour précédent (situation)"
+            >
+              <Text style={styles.dateNavText}>‹</Text>
+            </Pressable>
+            <TextInput
+              value={situationDay}
+              onChangeText={(t) => {
+                const next = t.trim();
+                if (/^\d{4}-\d{2}-\d{2}$/.test(next)) setSituationDay(next);
+                else if (next.length <= 10) setSituationDay(next);
+              }}
+              onBlur={() => {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(situationDay)) {
+                  setSituationDay(todayKey());
+                }
+              }}
+              keyboardType="numbers-and-punctuation"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="AAAA-MM-JJ"
+              placeholderTextColor={colors.muted}
+              style={styles.dateInput}
+              accessibilityLabel="Date de la situation journalière"
+            />
+            <Pressable
+              onPress={() => setSituationDay((d) => shiftDayKey(d, 1))}
+              style={({ pressed }) => [
+                styles.dateNav,
+                { opacity: pressed ? 0.75 : 1 },
+              ]}
+              accessibilityLabel="Jour suivant (situation)"
+            >
+              <Text style={styles.dateNavText}>›</Text>
+            </Pressable>
+            {!isTodaySituation ? (
+              <Pressable
+                onPress={() => setSituationDay(todayKey())}
+                style={({ pressed }) => [
+                  styles.todayBtn,
+                  { opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <Text style={styles.todayBtnText}>Aujourd’hui</Text>
+              </Pressable>
+            ) : null}
+          </View>
           <View style={styles.situationGrid}>
             <SituationStat
               label="Confirmées"
-              hint="Livré et payé"
-              value={situation.confirmées.salesTotal}
+              hint="Livré et payé (brut)"
+              value={situation.ventesCumul}
               count={situation.confirmées.count}
               accent={courierZones.situation.accent}
             />
@@ -235,11 +297,18 @@ export default function CourierMissionsScreen() {
               accent={colors.ink}
             />
             <SituationStat
-              label="Frais livraison"
-              hint="Cumul du jour"
-              value={situation.fraisLivraison.total}
-              count={situation.fraisLivraison.count}
+              label="Frais (déduits)"
+              hint={`${formatFcfa(situation.fraisDeduits)} sur confirmées`}
+              value={situation.fraisDeduits}
+              count={situation.confirmées.count}
               accent={colors.gold}
+            />
+            <SituationStat
+              label="Net après frais"
+              hint={`${formatFcfa(situation.ventesCumul)} − ${formatFcfa(situation.fraisDeduits)}`}
+              value={situation.netAprèsFrais}
+              count={situation.confirmées.count}
+              accent={courierZones.situation.title}
             />
           </View>
         </View>
