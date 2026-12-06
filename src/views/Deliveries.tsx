@@ -501,7 +501,7 @@ export function Deliveries() {
                         </div>
                       </td>
                       <td className="strong">
-                        <div>{formatMoney(d.total)}</div>
+                        <div>{formatMoney(d.total, { suffix: false })}</div>
                         {canEditStatusInTable && (
                           <button
                             type="button"
@@ -518,7 +518,7 @@ export function Deliveries() {
                           >
                             Frais livreur
                             {typeof d.courierCost === 'number'
-                              ? ` · marge ${formatMoney((d.deliveryFee || 0) - (d.courierCost || 0) - (d.extraFees || 0))}`
+                              ? ` · marge ${formatMoney((d.deliveryFee || 0) - (d.courierCost || 0) - (d.extraFees || 0), { suffix: false })}`
                               : ''}
                           </button>
                         )}

@@ -77,7 +77,7 @@ export function Reports() {
                     <td>{formatTime(s.createdAt)}</td>
                     <td>{s.items.map((i) => `${i.quantity}× ${i.productName}`).join(', ')}</td>
                     <td><span className={`badge ${saleStatusBadgeClass(s.status)}`}>{SALE_STATUS_LABELS[s.status]}</span></td>
-                    <td className="strong">{formatMoney(s.total)}</td>
+                    <td className="strong">{formatMoney(s.total, { suffix: false })}</td>
                   </tr>
                 ))}
               </tbody>
@@ -104,7 +104,7 @@ export function Reports() {
                     <td>{d.trackingCode}</td>
                     <td>{d.customerName}</td>
                     <td>{DELIVERY_STATUS_LABELS[d.status]}</td>
-                    <td>{formatMoney(d.total)}</td>
+                    <td>{formatMoney(d.total, { suffix: false })}</td>
                   </tr>
                 ))}
               </tbody>

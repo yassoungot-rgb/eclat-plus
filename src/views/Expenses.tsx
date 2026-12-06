@@ -202,7 +202,7 @@ export function Expenses() {
                       {e.beneficiary || e.createdByName || '—'}
                     </div>
                   </td>
-                  <td className="strong">{formatMoney(e.amount)}</td>
+                  <td className="strong">{formatMoney(e.amount, { suffix: false })}</td>
                   <td>{e.accountName || '—'}</td>
                   <td>
                     {e.status === 'validé' && (

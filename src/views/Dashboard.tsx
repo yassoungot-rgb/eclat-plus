@@ -301,7 +301,7 @@ export function Dashboard() {
                           {SALE_STATUS_LABELS[s.status]}
                         </span>
                       </td>
-                      <td className="strong">{formatMoney(s.total)}</td>
+                      <td className="strong">{formatMoney(s.total, { suffix: false })}</td>
                     </tr>
                   ))}
                 </tbody>
