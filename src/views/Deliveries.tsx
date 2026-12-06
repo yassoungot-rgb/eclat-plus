@@ -3,7 +3,12 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useBoutique } from '../lib/store'
 import { formatMoney, formatDateTime, todayLabel } from '../lib/format'
-import { computeLivreurSituationDuJour } from '../../lib/livreur-situation'
+import {
+  computeLivreurSituationDuJour,
+  shiftDayKey,
+  todayKey,
+  validationDayKey,
+} from '../../lib/livreur-situation'
 import {
   CI_PHONE_HINT,
   CI_PHONE_LENGTH,
@@ -66,6 +71,7 @@ export function Deliveries() {
   const [courierCost, setCourierCost] = useState(0)
   const [extraFees, setExtraFees] = useState(0)
   const [courierSettlement, setCourierSettlement] = useState<CourierSettlementStatus>('non_réglé')
+  const [validatedDay, setValidatedDay] = useState(todayKey)
 
   const salesById = useMemo(() => new Map(data.sales.map((s) => [s.id, s])), [data.sales])
 
@@ -73,11 +79,6 @@ export function Deliveries() {
     if (!isLivreur) return data.deliveries
     return data.deliveries.filter((d) => d.carrierId === user?.livreurId)
   }, [data.deliveries, isLivreur, user?.livreurId])
-
-  const filtered = useMemo(
-    () => (filter === 'all' ? myDeliveries : myDeliveries.filter((d) => d.status === filter)),
-    [myDeliveries, filter],
-  )
 
   /** Open courses the livreur can still update (locked after final statuses). */
   const livreurPending = useMemo(
@@ -89,6 +90,26 @@ export function Deliveries() {
         : [],
     [isLivreur, myDeliveries],
   )
+
+  /** Validated/locked deliveries for the selected calendar day (default: today). */
+  const livreurValidatedForDay = useMemo(() => {
+    if (!isLivreur) return []
+    return myDeliveries.filter(
+      (d) =>
+        (d.status === 'livrée' || d.status === 'non_livrée' || d.status === 'annulée') &&
+        validationDayKey(d) === validatedDay,
+    )
+  }, [isLivreur, myDeliveries, validatedDay])
+
+  const filtered = useMemo(() => {
+    if (!isLivreur) {
+      return filter === 'all' ? myDeliveries : myDeliveries.filter((d) => d.status === filter)
+    }
+    const pool = [...livreurPending, ...livreurValidatedForDay]
+    return filter === 'all' ? pool : pool.filter((d) => d.status === filter)
+  }, [isLivreur, myDeliveries, filter, livreurPending, livreurValidatedForDay])
+
+  const isTodayValidated = validatedDay === todayKey()
 
   const livreurSituation = useMemo(() => {
     if (!isLivreur) return null
@@ -300,6 +321,60 @@ export function Deliveries() {
       )}
 
       <section className="panel">
+        {isLivreur && (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: '0.5rem',
+              marginBottom: '0.75rem',
+            }}
+          >
+            <span className="muted" style={{ fontSize: '0.85rem' }}>
+              Validées du jour
+              {isTodayValidated ? ' (aujourd’hui)' : ` · ${validatedDay}`}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setValidatedDay((d) => shiftDayKey(d, -1))}
+              aria-label="Jour précédent"
+            >
+              ‹
+            </button>
+            <input
+              type="date"
+              value={validatedDay}
+              onChange={(e) => {
+                const next = e.target.value
+                if (/^\d{4}-\d{2}-\d{2}$/.test(next)) setValidatedDay(next)
+              }}
+              style={{ maxWidth: '11rem' }}
+              aria-label="Date des livraisons validées"
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setValidatedDay((d) => shiftDayKey(d, 1))}
+              aria-label="Jour suivant"
+            >
+              ›
+            </button>
+            {!isTodayValidated && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setValidatedDay(todayKey())}
+              >
+                Aujourd’hui
+              </button>
+            )}
+            <span className="muted" style={{ fontSize: '0.8rem' }}>
+              {livreurValidatedForDay.length} validée(s) · les courses ouvertes restent visibles
+            </span>
+          </div>
+        )}
         <div className="chips" style={{ marginBottom: '1rem' }}>
           <button type="button" className={`chip${filter === 'all' ? ' active' : ''}`} onClick={() => setFilter('all')}>
             Toutes
