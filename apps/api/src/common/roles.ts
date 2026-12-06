@@ -127,3 +127,38 @@ export const REPORTS_READ_ROLES: RoleCode[] = [
   'MANAGER',
   'ACCOUNTANT',
 ];
+
+/** Lecture fournisseurs / historique achats / dettes */
+export const SUPPLIERS_READ_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'STOCK_MANAGER',
+  'ACCOUNTANT',
+];
+
+/** CRUD fournisseurs */
+export const SUPPLIERS_WRITE_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'STOCK_MANAGER',
+];
+
+export const PURCHASES_READ_ROLES = SUPPLIERS_READ_ROLES;
+
+/** Création / édition / commande / réception achats */
+export const PURCHASES_WRITE_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'STOCK_MANAGER',
+];
+
+/** Paiement fournisseur + lien dépense « achat marchandises » */
+export const PURCHASES_PAY_ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'MANAGER',
+  'ACCOUNTANT',
+];

@@ -1,10 +1,11 @@
-// ECLAT-PLUS — schéma Prisma Phase 2–6
+// ECLAT-PLUS — schéma Prisma Phase 2–6 + fournisseurs/achats
 // Base : docs/schema-prisma-draft.prisma (Phase 1) + décisions validées.
 // Montants : entiers FCFA (Int). Pas d'e-commerce.
 // Diffs vs draft : voir docs/schema-phase2-diffs.md
 // Phase 4 : deliveryDistrict (quartier), tiktokLiveId optionnel sur Order.
 // Phase 5 : remittanceRequestedAt sur DeliveryPayment (déclaration livreur → confirmation admin).
 // Phase 6 : PaymentMethod.OTHER ; Expense.receiptUrl (pièce justificative).
+// Fournisseurs/achats : Purchase.amountPaid ; Expense.purchaseId (lien réception / anti double comptage).
 
 generator client {
   provider = "prisma-client-js"
@@ -475,6 +476,8 @@ model Purchase {
   supplierId    String
   status        PurchaseStatus @default(DRAFT)
   totalCost     Int            @default(0)
+  /// Montant déjà payé au fournisseur (FCFA) — dette = totalCost − amountPaid
+  amountPaid    Int            @default(0)
   notes         String?
   orderedAt     DateTime?
   receivedAt    DateTime?
@@ -482,10 +485,11 @@ model Purchase {
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
-  supplier      Supplier       @relation(fields: [supplierId], references: [id])
-  createdBy     User           @relation(fields: [createdById], references: [id])
-  items         PurchaseItem[]
+  supplier       Supplier        @relation(fields: [supplierId], references: [id])
+  createdBy      User            @relation(fields: [createdById], references: [id])
+  items          PurchaseItem[]
   stockMovements StockMovement[]
+  expenses       Expense[]
 
   @@index([supplierId, createdAt])
   @@index([status])
@@ -548,6 +552,8 @@ model Expense {
   description  String
   /// Pièce justificative optionnelle (URL ou chemin fichier)
   receiptUrl   String?
+  /// Lien optionnel à une commande d’achat (paiement fournisseur — anti double comptage)
+  purchaseId   String?
   spentAt      DateTime @default(now())
   createdById  String
   cashTxId     String?
@@ -556,9 +562,11 @@ model Expense {
   category  ExpenseCategory  @relation(fields: [categoryId], references: [id])
   createdBy User             @relation(fields: [createdById], references: [id])
   cashTx    CashTransaction? @relation(fields: [cashTxId], references: [id])
+  purchase  Purchase?        @relation(fields: [purchaseId], references: [id])
 
   @@index([spentAt])
   @@index([categoryId])
+  @@index([purchaseId])
 }
 
 /// V1 : une seule caisse active par magasin (seed « Caisse principale »)

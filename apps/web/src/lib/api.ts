@@ -174,6 +174,44 @@ export function canReadReports(user: AuthUserDto | null): boolean {
   ]);
 }
 
+/** Fournisseurs / achats — lecture Admin / Gérant / Stock / Comptable */
+export function canReadSuppliers(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'STOCK_MANAGER',
+    'ACCOUNTANT',
+  ]);
+}
+
+export function canWriteSuppliers(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'STOCK_MANAGER',
+  ]);
+}
+
+export function canReadPurchases(user: AuthUserDto | null): boolean {
+  return canReadSuppliers(user);
+}
+
+export function canWritePurchases(user: AuthUserDto | null): boolean {
+  return canWriteSuppliers(user);
+}
+
+/** Paiement fournisseur + lien dépense */
+export function canPayPurchases(user: AuthUserDto | null): boolean {
+  return hasAnyRole(user, [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'MANAGER',
+    'ACCOUNTANT',
+  ]);
+}
+
 async function throwApiError(res: Response): Promise<never> {
   const body = (await res.json().catch(() => null)) as {
     message?: string | string[];
@@ -525,6 +563,84 @@ export type ReportPayload = {
   currency: string;
   data: Record<string, unknown>;
   distinctions?: Record<string, string>;
+};
+
+export type Supplier = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  notes: string | null;
+  isActive: boolean;
+  debtTotal?: number;
+  _count?: { purchases: number; products: number };
+};
+
+export type PurchaseItem = {
+  id: string;
+  productId: string;
+  quantity: number;
+  unitCost: number;
+  lineTotal: number;
+  product?: {
+    id: string;
+    sku: string;
+    name: string;
+    quantityOnHand?: number;
+    costPrice?: number;
+  };
+};
+
+export type Purchase = {
+  id: string;
+  number: string;
+  supplierId: string;
+  status: string;
+  totalCost: number;
+  amountPaid: number;
+  amountDue: number;
+  notes: string | null;
+  orderedAt: string | null;
+  receivedAt: string | null;
+  createdAt: string;
+  supplier?: { id: string; name: string; phone?: string | null };
+  items?: PurchaseItem[];
+  expenses?: Array<{
+    id: string;
+    amount: number;
+    method: string;
+    description: string;
+    spentAt: string;
+    category?: ExpenseCategory;
+  }>;
+  stockMovements?: Array<{
+    id: string;
+    productId: string;
+    type: string;
+    quantity: number;
+    previousOnHand: number;
+    newOnHand: number;
+  }>;
+  createdBy?: { id: string; name: string; username: string };
+  _count?: { expenses: number; stockMovements: number };
+};
+
+export type PurchaseDebts = {
+  totals: {
+    amountDue: number;
+    amountPaid: number;
+    totalCost: number;
+    purchaseCount: number;
+  };
+  bySupplier: Array<{
+    supplier: { id: string; name: string; phone: string | null };
+    totalCost: number;
+    amountPaid: number;
+    amountDue: number;
+    purchaseCount: number;
+  }>;
+  purchases: Purchase[];
 };
 
 /** Télécharge un export PDF/Excel réel (blob) depuis l’API. */
