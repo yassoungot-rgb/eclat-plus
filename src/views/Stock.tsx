@@ -96,7 +96,7 @@ export function Stock() {
                     <div className="muted">{p.brand} · {CATEGORY_LABELS[p.category]}</div>
                   </td>
                   <td>{p.sku}</td>
-                  <td>{formatMoney(p.price)}</td>
+                  <td>{formatMoney(p.price, { suffix: false })}</td>
                   <td>
                     <span className={`badge ${p.quantity <= p.lowStockThreshold ? 'badge-warn' : 'badge-ok'}`}>
                       {p.quantity} {p.unit}

@@ -1,11 +1,17 @@
 import { format, parseISO, startOfDay, endOfDay, isWithinInterval } from 'date-fns'
 import { fr } from 'date-fns/locale'
 
-export function formatMoney(amount: number) {
-  return (
-    new Intl.NumberFormat('fr-FR', { style: 'decimal', maximumFractionDigits: 0 }).format(amount) +
-    ' FCFA'
-  )
+export type FormatMoneyOptions = {
+  /** Append " FCFA". Default true. Use false in data tables. */
+  suffix?: boolean
+}
+
+export function formatMoney(amount: number, options?: FormatMoneyOptions) {
+  const formatted = new Intl.NumberFormat('fr-FR', {
+    style: 'decimal',
+    maximumFractionDigits: 0,
+  }).format(amount)
+  return options?.suffix === false ? formatted : `${formatted} FCFA`
 }
 
 export function formatDate(iso: string) {

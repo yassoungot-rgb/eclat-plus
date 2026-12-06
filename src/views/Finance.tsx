@@ -99,15 +99,15 @@ export function Finance() {
       `<p class="meta">Utilisateur : ${user?.name || '—'}</p>
       <table>
         <tr><th>Indicateur</th><th>Montant</th></tr>
-        <tr><td>Chiffre d’affaires</td><td>${formatMoney(dash.revenue)}</td></tr>
-        <tr><td>Coût des marchandises vendues</td><td>${formatMoney(dash.cogs)}</td></tr>
-        <tr><td>Marge brute</td><td>${formatMoney(dash.grossMargin)}</td></tr>
-        <tr><td>Achats</td><td>${formatMoney(dash.purchases)}</td></tr>
-        <tr><td>Dépenses</td><td>${formatMoney(dash.expenses)}</td></tr>
-        <tr><td>Marge livraison</td><td>${formatMoney(dash.deliveryMargin)}</td></tr>
-        <tr><td>Dettes fournisseurs</td><td>${formatMoney(dash.supplierDebt)}</td></tr>
-        <tr><td>Trésorerie</td><td>${formatMoney(dash.treasuryBalance)}</td></tr>
-        <tr class="tot"><td>Résultat estimé</td><td>${formatMoney(dash.estimatedResult)}</td></tr>
+        <tr><td>Chiffre d’affaires</td><td>${formatMoney(dash.revenue, { suffix: false })}</td></tr>
+        <tr><td>Coût des marchandises vendues</td><td>${formatMoney(dash.cogs, { suffix: false })}</td></tr>
+        <tr><td>Marge brute</td><td>${formatMoney(dash.grossMargin, { suffix: false })}</td></tr>
+        <tr><td>Achats</td><td>${formatMoney(dash.purchases, { suffix: false })}</td></tr>
+        <tr><td>Dépenses</td><td>${formatMoney(dash.expenses, { suffix: false })}</td></tr>
+        <tr><td>Marge livraison</td><td>${formatMoney(dash.deliveryMargin, { suffix: false })}</td></tr>
+        <tr><td>Dettes fournisseurs</td><td>${formatMoney(dash.supplierDebt, { suffix: false })}</td></tr>
+        <tr><td>Trésorerie</td><td>${formatMoney(dash.treasuryBalance, { suffix: false })}</td></tr>
+        <tr class="tot"><td>Résultat estimé</td><td>${formatMoney(dash.estimatedResult, { suffix: false })}</td></tr>
       </table>`,
     )
   }
@@ -261,7 +261,7 @@ export function Finance() {
                     dash.expensesByCategory.map((c) => (
                       <tr key={c.name}>
                         <td>{c.name}</td>
-                        <td className="strong">{formatMoney(c.total)}</td>
+                        <td className="strong">{formatMoney(c.total, { suffix: false })}</td>
                       </tr>
                     ))
                   )}

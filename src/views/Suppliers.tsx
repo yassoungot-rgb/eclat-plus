@@ -149,9 +149,9 @@ export function Suppliers() {
                     </div>
                   </td>
                   <td>
-                    {s.stats?.purchaseCount || 0} · {formatMoney(s.stats?.purchaseTotal || 0)}
+                    {s.stats?.purchaseCount || 0} · {formatMoney(s.stats?.purchaseTotal || 0, { suffix: false })}
                   </td>
-                  <td className="strong">{formatMoney(s.stats?.balanceDue || 0)}</td>
+                  <td className="strong">{formatMoney(s.stats?.balanceDue || 0, { suffix: false })}</td>
                   <td>
                     <span className={`badge ${s.active ? 'badge-ok' : 'badge-warn'}`}>
                       {s.active ? 'Actif' : 'Inactif'}
@@ -276,9 +276,9 @@ export function Suppliers() {
                   <tr key={p.id} className={p.status === 'annulé' ? 'row-cancelled' : undefined}>
                     <td>{p.id}</td>
                     <td>{formatDate(p.purchaseDate)}</td>
-                    <td>{formatMoney(p.total)}</td>
-                    <td>{formatMoney(p.amountPaid)}</td>
-                    <td>{formatMoney(p.balanceDue)}</td>
+                    <td>{formatMoney(p.total, { suffix: false })}</td>
+                    <td>{formatMoney(p.amountPaid, { suffix: false })}</td>
+                    <td>{formatMoney(p.balanceDue, { suffix: false })}</td>
                     <td>{p.paymentStatus}</td>
                   </tr>
                 ))}
@@ -303,7 +303,7 @@ export function Suppliers() {
                 {detail.payments.map((p) => (
                   <tr key={p.id} className={p.status === 'annulé' ? 'row-cancelled' : undefined}>
                     <td>{formatDate(p.paymentDate)}</td>
-                    <td>{formatMoney(p.amount)}</td>
+                    <td>{formatMoney(p.amount, { suffix: false })}</td>
                     <td>{p.method}</td>
                     <td>{p.purchaseId || '—'}</td>
                     <td>{p.status}</td>

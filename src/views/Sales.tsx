@@ -386,7 +386,7 @@ export function Sales() {
                   <td>{formatDate(s.createdAt)}</td>
                   <td>{formatTime(s.createdAt)}</td>
                   <td>{s.items.map((i) => `${i.quantity}× ${i.productName}`).join(', ')}</td>
-                  <td className="strong">{formatMoney(s.total)}</td>
+                  <td className="strong">{formatMoney(s.total, { suffix: false })}</td>
                   <td>
                     <span className={`badge ${saleStatusBadgeClass(s.status)}`}>
                       {SALE_STATUS_LABELS[s.status]}

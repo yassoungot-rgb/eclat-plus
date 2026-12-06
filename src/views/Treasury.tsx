@@ -155,7 +155,7 @@ export function Treasury() {
                     <td>{formatDate(t.txDate)}</td>
                     <td>{account?.name || t.accountId}</td>
                     <td>{t.direction}</td>
-                    <td className="strong">{formatMoney(t.amount)}</td>
+                    <td className="strong">{formatMoney(t.amount, { suffix: false })}</td>
                     <td>{t.category}</td>
                     <td>{t.reference || t.relatedSaleId || t.relatedExpenseId || '—'}</td>
                     <td>{t.status}</td>

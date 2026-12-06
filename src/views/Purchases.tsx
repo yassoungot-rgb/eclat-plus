@@ -178,9 +178,9 @@ export function Purchases() {
                   <td className="strong">{p.id}</td>
                   <td>{formatDate(p.purchaseDate)}</td>
                   <td>{p.supplierName}</td>
-                  <td>{formatMoney(p.total)}</td>
-                  <td>{formatMoney(p.amountPaid)}</td>
-                  <td>{formatMoney(p.balanceDue)}</td>
+                  <td>{formatMoney(p.total, { suffix: false })}</td>
+                  <td>{formatMoney(p.amountPaid, { suffix: false })}</td>
+                  <td>{formatMoney(p.balanceDue, { suffix: false })}</td>
                   <td>
                     <span className="badge badge-info">
                       {PURCHASE_PAYMENT_STATUS_LABELS[p.paymentStatus] || p.paymentStatus}
