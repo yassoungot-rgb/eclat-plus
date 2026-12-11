@@ -16,6 +16,7 @@ import {
 import { apiFetch, type Sale } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { SALE_STATUS_LABELS } from '@/lib/labels';
+import { saleReceiptTotals } from '@/lib/sale-amounts';
 import { colors } from '@/lib/theme';
 
 export default function OrderDetailScreen() {
@@ -76,6 +77,7 @@ export default function OrderDetailScreen() {
   }
 
   const locked = sale.status === 'annulée';
+  const receipt = saleReceiptTotals(sale);
 
   return (
     <ScreenScroll>
@@ -104,12 +106,19 @@ export default function OrderDetailScreen() {
         ))}
         <RowBetween left="Sous-total" right={formatFcfa(sale.subtotal)} />
         {sale.reduction ? (
-          <RowBetween left="Réduction" right={formatFcfa(sale.reduction)} />
+          <RowBetween left="Réduction" right={`− ${formatFcfa(sale.reduction)}`} />
         ) : null}
-        {sale.deliveryFee ? (
-          <RowBetween left="Livraison" right={formatFcfa(sale.deliveryFee)} />
+        <RowBetween left="Montant vente" right={formatFcfa(receipt.saleAmount)} />
+        {receipt.hasDelivery ? (
+          <RowBetween
+            left="Frais de livraison"
+            right={`+ ${formatFcfa(receipt.deliveryFee)}`}
+          />
         ) : null}
-        <RowBetween left="Total" right={formatFcfa(sale.total)} />
+        <RowBetween
+          left={receipt.hasDelivery ? 'Total (vente + livraison)' : 'Total à payer'}
+          right={formatFcfa(receipt.total)}
+        />
       </Card>
 
       {user?.role === 'superadmin' && !locked ? (
