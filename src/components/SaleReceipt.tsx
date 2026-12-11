@@ -6,6 +6,10 @@ import { PAYMENT_LABELS, SALE_STATUS_LABELS, type Sale } from '../types'
 
 export function SaleReceipt({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   const when = parseISO(sale.createdAt)
+  // sales.total excludes the fee once a delivery is validated, so the receipt rebuilds it from parts.
+  const saleAmount = Math.max(0, (Number(sale.subtotal) || 0) - (Number(sale.reduction) || 0))
+  const deliveryFee = Math.max(0, Number(sale.deliveryFee) || 0)
+  const hasDelivery = sale.withDelivery || deliveryFee > 0
   return (
     <div className="modal-backdrop receipt-backdrop" role="presentation">
       <div className="modal receipt-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -61,18 +65,13 @@ export function SaleReceipt({ sale, onClose }: { sale: Sale; onClose: () => void
             {(sale.reduction || 0) > 0 && (
               <div><span>Réduction</span><strong>− {formatMoney(sale.reduction)}</strong></div>
             )}
-            {(sale.deliveryFee || 0) > 0 && (
-              <div><span>Livraison</span><strong>+ {formatMoney(sale.deliveryFee)}</strong></div>
+            <div><span>Montant vente</span><strong>{formatMoney(saleAmount)}</strong></div>
+            {hasDelivery && (
+              <div><span>Frais de livraison</span><strong>+ {formatMoney(deliveryFee)}</strong></div>
             )}
             <div className="receipt-total-final">
-              <span>Total à payer</span>
-              <strong>
-                {formatMoney(
-                  sale.withDelivery
-                    ? Math.max(0, (sale.subtotal || 0) - (sale.reduction || 0)) + (sale.deliveryFee || 0)
-                    : sale.total,
-                )}
-              </strong>
+              <span>{hasDelivery ? 'Total (vente + livraison)' : 'Total à payer'}</span>
+              <strong>{formatMoney(saleAmount + deliveryFee)}</strong>
             </div>
           </div>
           <p className="receipt-thanks">Merci pour votre achat chez ECLAT PLUS</p>
