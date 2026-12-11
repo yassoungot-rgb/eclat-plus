@@ -277,7 +277,7 @@ export default function CourierMissionsScreen() {
           <View style={styles.situationGrid}>
             <SituationStat
               label="Confirmées"
-              hint="Livré et payé (brut)"
+              hint="Livré et payé (hors frais)"
               value={situation.ventesCumul}
               count={situation.confirmées.count}
               accent={courierZones.situation.accent}
@@ -297,15 +297,18 @@ export default function CourierMissionsScreen() {
               accent={colors.ink}
             />
             <SituationStat
-              label="Frais (déduits)"
-              hint={`${formatFcfa(situation.fraisDeduits)} sur confirmées`}
+              label="Frais livraison"
+              hint="Sur confirmées (hors ventes)"
               value={situation.fraisDeduits}
               count={situation.confirmées.count}
               accent={colors.gold}
             />
             <SituationStat
               label="Net après frais"
-              hint={`${formatFcfa(situation.ventesCumul)} − ${formatFcfa(situation.fraisDeduits)}`}
+              hint={`Encaissé ${formatFcfa(
+                situation.encaisséClient ??
+                  situation.ventesCumul + situation.fraisDeduits,
+              )} − ${formatFcfa(situation.fraisDeduits)} frais`}
               value={situation.netAprèsFrais}
               count={situation.confirmées.count}
               accent={courierZones.situation.title}
