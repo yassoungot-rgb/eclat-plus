@@ -48,7 +48,15 @@ android/captures
 *.ntvs*
 *.njsproj
 *.sln
+!windows-sms-agent/**/*.sln
 *.sw?
+
+# .NET SMS agent build outputs
+windows-sms-agent/**/bin/
+windows-sms-agent/**/obj/
+windows-sms-agent/**/sms-agent.tokens.json
+windows-sms-agent/**/sms-agent.control
+
 
 .android-sdk/
 android/local.properties
