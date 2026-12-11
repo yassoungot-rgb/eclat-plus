@@ -1252,7 +1252,9 @@ export async function handleApiRequest(request: Request): Promise<Response> {
           }
         }
 
-        const total = Math.max(0, subtotal - reduction) + (withDelivery ? deliveryFee : 0)
+        const articlesTotal = Math.max(0, subtotal - reduction)
+        const deliveryTotal = articlesTotal + (withDelivery ? deliveryFee : 0)
+        const total = withDelivery && String(sale.status) === 'payée' ? articlesTotal : deliveryTotal
         const customerName =
           typeof body.customerName === 'string' ? body.customerName.trim() || null : null
         const note = typeof body.note === 'string' ? body.note.trim() || null : null
@@ -1343,7 +1345,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
                 nextCity,
                 JSON.stringify(saleItems),
                 deliveryFee,
-                total,
+                deliveryTotal,
                 carrierId || null,
                 carrierName || null,
                 t,
@@ -1500,7 +1502,7 @@ export async function handleApiRequest(request: Request): Promise<Response> {
       }
       const day = String(new URL(requestUrl).searchParams.get('date') || todayKey())
       const rows = await sql<Record<string, unknown>>(
-        `SELECT d.*, s.total AS sale_total
+        `SELECT d.*, s.subtotal AS sale_subtotal, s.reduction AS sale_reduction
          FROM deliveries d
          LEFT JOIN sales s ON s.id = d.sale_id
          WHERE d.carrier_id = $1
@@ -1515,7 +1517,10 @@ export async function handleApiRequest(request: Request): Promise<Response> {
           createdAt: String(r.created_at || ''),
           updatedAt: String(r.updated_at || ''),
           deliveredAt: r.delivered_at ? String(r.delivered_at) : null,
-          saleTotal: r.sale_total != null ? Number(r.sale_total) : null,
+          saleAmount:
+            r.sale_subtotal != null
+              ? Number(r.sale_subtotal) - Number(r.sale_reduction || 0)
+              : null,
         })),
         day,
       )
@@ -1608,8 +1613,10 @@ export async function handleApiRequest(request: Request): Promise<Response> {
               const saleRows = await q<Record<string, unknown>>('SELECT * FROM sales WHERE id = $1', [saleId])
               const sale = saleRows[0]
               if (sale && String(sale.status) === 'en_attente') {
+                // Validated delivery: sale amount = articles only; delivery_fee stays tracked apart.
                 await q(
-                  `UPDATE sales SET status='payée', paid_at=$1, paid_by_id=$2, paid_by_name=$3 WHERE id=$4`,
+                  `UPDATE sales SET status='payée', total=GREATEST(0, subtotal - reduction),
+                   paid_at=$1, paid_by_id=$2, paid_by_name=$3 WHERE id=$4`,
                   [t, authed.id, authed.name, sale.id],
                 )
                 paidSaleId = String(sale.id)
@@ -1759,12 +1766,11 @@ export async function handleApiRequest(request: Request): Promise<Response> {
             throw Object.assign(new Error('Cette vente est annulée.'), { status: 400 })
           }
           if (sale.status === 'en_attente') {
-            await q(`UPDATE sales SET status='payée', paid_at=$1, paid_by_id=$2, paid_by_name=$3 WHERE id=$4`, [
-              t,
-              authed.id,
-              authed.name,
-              sale.id,
-            ])
+            await q(
+              `UPDATE sales SET status='payée', total=GREATEST(0, subtotal - reduction),
+               paid_at=$1, paid_by_id=$2, paid_by_name=$3 WHERE id=$4`,
+              [t, authed.id, authed.name, sale.id],
+            )
           }
           await q(
             `UPDATE deliveries SET payment_confirmed_at=$1, payment_confirmed_by_id=$2, payment_confirmed_by_name=$3,
