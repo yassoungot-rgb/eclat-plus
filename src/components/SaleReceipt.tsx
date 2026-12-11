@@ -66,7 +66,13 @@ export function SaleReceipt({ sale, onClose }: { sale: Sale; onClose: () => void
             )}
             <div className="receipt-total-final">
               <span>Total à payer</span>
-              <strong>{formatMoney(sale.total)}</strong>
+              <strong>
+                {formatMoney(
+                  sale.withDelivery
+                    ? Math.max(0, (sale.subtotal || 0) - (sale.reduction || 0)) + (sale.deliveryFee || 0)
+                    : sale.total,
+                )}
+              </strong>
             </div>
           </div>
           <p className="receipt-thanks">Merci pour votre achat chez ECLAT PLUS</p>

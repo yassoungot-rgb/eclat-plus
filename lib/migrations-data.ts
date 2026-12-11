@@ -27,5 +27,9 @@ export const EMBEDDED_MIGRATIONS: { name: string; sql: string }[] = [
   {
     "name": "007_livreur_situation_day_indexes.sql",
     "sql": "-- Force hosted DATABASE_URL reinjection on republish + index for livreur daily situation.\nCREATE INDEX IF NOT EXISTS deliveries_carrier_created_at_idx ON deliveries (carrier_id, created_at);\nCREATE INDEX IF NOT EXISTS deliveries_carrier_updated_at_idx ON deliveries (carrier_id, updated_at);\nCREATE INDEX IF NOT EXISTS deliveries_carrier_delivered_at_idx ON deliveries (carrier_id, delivered_at);\n"
+  },
+  {
+    "name": "008_sales_total_excl_delivery_fee.sql",
+    "sql": "-- Validated delivery sales count articles only (subtotal − reduction); delivery_fee stays tracked apart.\n-- Correct historical paid delivery sales whose total still includes the fee. Idempotent: matches only\n-- rows where total = articles + fee exactly, and logs the previous total in finance_audit_log.\nINSERT INTO finance_audit_log (id, action, entity_type, entity_id, detail, user_id, user_name, created_at)\nSELECT\n  'aud-mig008-' || s.id,\n  'correction_total_hors_frais',\n  'sale',\n  s.id,\n  'total ' || s.total::text || ' -> ' || GREATEST(0, s.subtotal - s.reduction)::text\n    || ' (frais livraison ' || s.delivery_fee::text || ' exclus de la vente)',\n  NULL,\n  'migration 008',\n  to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')\nFROM sales s\nWHERE s.status = 'payée'\n  AND s.with_delivery = 1\n  AND s.delivery_fee > 0\n  AND ABS(s.total - (GREATEST(0, s.subtotal - s.reduction) + s.delivery_fee)) < 0.5\nON CONFLICT (id) DO NOTHING;\n\nUPDATE sales\nSET total = GREATEST(0, subtotal - reduction)\nWHERE status = 'payée'\n  AND with_delivery = 1\n  AND delivery_fee > 0\n  AND ABS(total - (GREATEST(0, subtotal - reduction) + delivery_fee)) < 0.5;\n"
   }
 ]

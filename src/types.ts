@@ -175,6 +175,12 @@ export function isPendingSale(sale: Pick<Sale, 'status'>) {
   return sale.status === 'en_attente'
 }
 
+/** Articles amount of a sale (subtotal − reduction), never including the delivery fee. */
+export function saleAmountFor(sale?: Pick<Sale, 'subtotal' | 'reduction'>): number | null {
+  if (!sale) return null
+  return Math.max(0, (Number(sale.subtotal) || 0) - (Number(sale.reduction) || 0))
+}
+
 export function saleStatusBadgeClass(status?: SaleStatus) {
   if (status === 'annulée') return 'badge-warn'
   if (status === 'en_attente') return 'badge-info'

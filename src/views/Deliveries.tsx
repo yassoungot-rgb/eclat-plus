@@ -19,6 +19,7 @@ import {
 import {
   DELIVERY_STATUS_LABELS,
   SALE_STATUS_LABELS,
+  saleAmountFor,
   saleStatusBadgeClass,
   type DeliveryStatus,
 } from '../types'
@@ -123,7 +124,7 @@ export function Deliveries() {
         createdAt: d.createdAt,
         updatedAt: d.updatedAt,
         deliveredAt: d.deliveredAt,
-        saleTotal: d.saleId ? salesById.get(d.saleId)?.total ?? null : null,
+        saleAmount: saleAmountFor(d.saleId ? salesById.get(d.saleId) : undefined),
       })),
       situationDay,
     )
@@ -281,7 +282,7 @@ export function Deliveries() {
           </div>
           <section className="stats-row" style={{ marginBottom: 0 }}>
             <article className="stat">
-              <div className="stat-label">Confirmées (brut)</div>
+              <div className="stat-label">Confirmées (hors frais)</div>
               <div className="stat-value">{formatMoney(livreurSituation.ventesCumul)}</div>
               <div className="stat-hint">{livreurSituation.confirmées.count} livré et payé</div>
             </article>
@@ -298,18 +299,18 @@ export function Deliveries() {
               </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Frais déduits</div>
+              <div className="stat-label">Frais livraison</div>
               <div className="stat-value">{formatMoney(livreurSituation.fraisDeduits)}</div>
               <div className="stat-hint">
-                sur confirmées · jour {formatMoney(livreurSituation.fraisLivraison.total)}
+                sur confirmées (hors ventes) · jour {formatMoney(livreurSituation.fraisLivraison.total)}
               </div>
             </article>
             <article className="stat">
               <div className="stat-label">Net après frais</div>
               <div className="stat-value">{formatMoney(livreurSituation.netAprèsFrais)}</div>
               <div className="stat-hint">
-                {formatMoney(livreurSituation.ventesCumul)} −{' '}
-                {formatMoney(livreurSituation.fraisDeduits)}
+                encaissé {formatMoney(livreurSituation.encaisséClient)} −{' '}
+                {formatMoney(livreurSituation.fraisDeduits)} frais
               </div>
             </article>
           </section>
