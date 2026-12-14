@@ -100,6 +100,19 @@ button, input, select { font: inherit; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
 .field { display: flex; flex-direction: column; gap: 0.35rem; }
 .field.full { grid-column: 1 / -1; }
+.dashboard-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem 1.2rem;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.dashboard-filters-range { flex: 1 1 16rem; min-width: 0; }
+.dashboard-filters-year {
+  flex: 0 0 auto;
+  min-width: 9.5rem;
+  margin-left: auto;
+}
 .field input, .field select, .search, .status-select, .line-row select, .line-row input {
   width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 0.65rem 0.75rem; background: #fff;
 }
