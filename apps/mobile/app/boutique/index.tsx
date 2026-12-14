@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { formatFcfa } from '@eclat-plus/shared';
 import {
@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   ErrorBox,
+  Label,
   Muted,
   RowBetween,
   ScreenScroll,
@@ -17,12 +18,22 @@ import {
   buildStockAlerts,
   isCountedSale,
   isPendingSale,
-  isSameDay,
   type Delivery,
   type Product,
   type Sale,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import {
+  EXERCISE_YEARS,
+  clampYmdToYear,
+  defaultExerciseYear,
+  isInDateRange,
+  normalizeRange,
+  periodPreset,
+  rangeForExerciseYear,
+  todayKey,
+  yearBounds,
+} from '@/lib/exercice-year';
 import { MODULE_LABELS, roleLabel, type AppRoute } from '@/lib/roles';
 import { colors } from '@/lib/theme';
 
@@ -59,6 +70,14 @@ const NAV: NavItem[] = [
   { path: '/utilisateurs', href: '/boutique/users', hint: 'Comptes & resets' },
 ];
 
+const PRESETS = [
+  ['day', 'Jour'],
+  ['week', 'Semaine'],
+  ['month', 'Mois'],
+  ['quarter', 'Trimestre'],
+  ['year', 'Année'],
+] as const;
+
 export default function BoutiqueHomeScreen() {
   const { token, user, canAccess, logout } = useAuth();
   const router = useRouter();
@@ -67,6 +86,17 @@ export default function BoutiqueHomeScreen() {
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  const today = todayKey();
+  const currentCalendarYear = new Date().getFullYear();
+  const [exerciseYear, setExerciseYear] = useState(defaultExerciseYear);
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [yearPickerOpen, setYearPickerOpen] = useState(false);
+  const yearMinMax = yearBounds(exerciseYear);
+  const range = useMemo(() => normalizeRange(from, to), [from, to]);
+  const isSingleDay = range.from === range.to;
+  const isTodayRange = isSingleDay && range.from === today;
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -106,19 +136,42 @@ export default function BoutiqueHomeScreen() {
     }, [load]),
   );
 
-  const todayPaid = sales.filter((s) => isSameDay(s.createdAt) && isCountedSale(s));
-  const todayPending = sales.filter(
-    (s) => isSameDay(s.createdAt) && isPendingSale(s),
+  function applyExerciseYear(year: number) {
+    setExerciseYear(year);
+    const next = rangeForExerciseYear(year);
+    setFrom(next.from);
+    setTo(next.to);
+    setYearPickerOpen(false);
+  }
+
+  function applyPreset(kind: (typeof PRESETS)[number][0]) {
+    const p = periodPreset(kind, exerciseYear);
+    setFrom(p.from);
+    setTo(p.to);
+  }
+
+  const periodPaid = sales.filter(
+    (s) => isInDateRange(s.createdAt, range.from, range.to) && isCountedSale(s),
   );
-  const todayRevenue = todayPaid.reduce((sum, s) => sum + Number(s.total || 0), 0);
+  const periodPending = sales.filter(
+    (s) => isInDateRange(s.createdAt, range.from, range.to) && isPendingSale(s),
+  );
+  const periodRevenue = periodPaid.reduce(
+    (sum, s) => sum + Number(s.total || 0),
+    0,
+  );
   const alerts = buildStockAlerts(products);
   const openDeliveries = deliveries.filter(
-    (d) => !['livrée', 'non_livrée', 'annulée'].includes(d.status),
+    (d) =>
+      !['livrée', 'non_livrée', 'annulée'].includes(d.status) &&
+      isInDateRange(d.createdAt, range.from, range.to),
   );
   const links = NAV.filter((n) => canAccess(n.path));
-  if (user?.role === 'superadmin' || user?.role === 'livreur') {
-    // space livreur shortcut for superadmin only if not already livreur-only
-  }
+  const periodLabel = isTodayRange
+    ? 'Aujourd’hui'
+    : isSingleDay
+      ? range.from
+      : `${range.from} → ${range.to}`;
 
   return (
     <ScreenScroll
@@ -133,14 +186,120 @@ export default function BoutiqueHomeScreen() {
       <ErrorBox message={error} />
 
       <Card>
-        <SectionTitle>Aujourd’hui</SectionTitle>
+        <View style={styles.filterHeader}>
+          <SectionTitle>Période</SectionTitle>
+          <View style={styles.yearBlock}>
+            <Label>Année d’exercice</Label>
+            <Pressable
+              onPress={() => setYearPickerOpen(true)}
+              style={({ pressed }) => [
+                styles.yearSelect,
+                { opacity: pressed ? 0.85 : 1 },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Année d’exercice"
+            >
+              <Text style={styles.yearSelectText}>{exerciseYear}</Text>
+              <Text style={styles.yearChevron}>▾</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.dateRow}>
+          <View style={styles.dateField}>
+            <Label>Du</Label>
+            <TextInput
+              value={from}
+              onChangeText={(t) => {
+                const next = t.trim();
+                if (/^\d{4}-\d{2}-\d{2}$/.test(next)) {
+                  setFrom(clampYmdToYear(next, exerciseYear));
+                } else if (next.length <= 10) {
+                  setFrom(next);
+                }
+              }}
+              onBlur={() => {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+                  setFrom(yearMinMax.from);
+                } else {
+                  setFrom(clampYmdToYear(from, exerciseYear));
+                }
+              }}
+              keyboardType="numbers-and-punctuation"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="AAAA-MM-JJ"
+              placeholderTextColor={colors.muted}
+              style={styles.dateInput}
+              accessibilityLabel="Date de début"
+            />
+          </View>
+          <View style={styles.dateField}>
+            <Label>Au</Label>
+            <TextInput
+              value={to}
+              onChangeText={(t) => {
+                const next = t.trim();
+                if (/^\d{4}-\d{2}-\d{2}$/.test(next)) {
+                  setTo(clampYmdToYear(next, exerciseYear));
+                } else if (next.length <= 10) {
+                  setTo(next);
+                }
+              }}
+              onBlur={() => {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+                  setTo(yearMinMax.to);
+                } else {
+                  setTo(clampYmdToYear(to, exerciseYear));
+                }
+              }}
+              keyboardType="numbers-and-punctuation"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="AAAA-MM-JJ"
+              placeholderTextColor={colors.muted}
+              style={styles.dateInput}
+              accessibilityLabel="Date de fin"
+            />
+          </View>
+        </View>
+
+        <View style={styles.chips}>
+          {PRESETS.map(([k, label]) => (
+            <Pressable
+              key={k}
+              onPress={() => applyPreset(k)}
+              style={({ pressed }) => [
+                styles.chip,
+                { opacity: pressed ? 0.85 : 1 },
+              ]}
+            >
+              <Text style={styles.chipText}>{label}</Text>
+            </Pressable>
+          ))}
+          {!isTodayRange && exerciseYear === currentCalendarYear ? (
+            <Pressable
+              onPress={() => applyPreset('day')}
+              style={({ pressed }) => [
+                styles.chipToday,
+                { opacity: pressed ? 0.85 : 1 },
+              ]}
+            >
+              <Text style={styles.chipTodayText}>Aujourd’hui</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </Card>
+
+      <Card>
+        <SectionTitle>{periodLabel}</SectionTitle>
         {canAccess('/ventes') || canAccess('/rapports') ? (
           <>
-            <RowBetween left="CA (payé)" right={formatFcfa(todayRevenue)} />
+            <RowBetween left="CA (payé)" right={formatFcfa(periodRevenue)} />
             <Muted>
-              {todayPaid.length} payée(s)
-              {todayPending.length
-                ? ` · ${todayPending.length} en attente`
+              {periodPaid.length} payée(s)
+              {periodPending.length
+                ? ` · ${periodPending.length} en attente`
                 : ''}
             </Muted>
           </>
@@ -190,8 +349,51 @@ export default function BoutiqueHomeScreen() {
       )}
 
       <View style={{ marginTop: 12 }}>
-        <Button title="Se déconnecter" onPress={() => void logout()} variant="ghost" />
+        <Button
+          title="Se déconnecter"
+          onPress={() => void logout()}
+          variant="ghost"
+        />
       </View>
+
+      <Modal
+        visible={yearPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setYearPickerOpen(false)}
+      >
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => setYearPickerOpen(false)}
+        >
+          <View style={styles.sheet}>
+            <Text style={styles.sheetTitle}>Année d’exercice</Text>
+            {EXERCISE_YEARS.map((y) => {
+              const selected = y === exerciseYear;
+              return (
+                <Pressable
+                  key={y}
+                  onPress={() => applyExerciseYear(y)}
+                  style={({ pressed }) => [
+                    styles.yearOption,
+                    selected && styles.yearOptionSelected,
+                    { opacity: pressed ? 0.85 : 1 },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.yearOptionText,
+                      selected && styles.yearOptionTextSelected,
+                    ]}
+                  >
+                    {y}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
     </ScreenScroll>
   );
 }
@@ -202,5 +404,128 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.ink,
     marginBottom: 2,
+  },
+  filterHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 8,
+  },
+  yearBlock: {
+    alignItems: 'flex-end',
+    minWidth: 120,
+  },
+  yearSelect: {
+    marginTop: 4,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 100,
+  },
+  yearSelectText: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 16,
+    color: colors.ink,
+  },
+  yearChevron: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 13,
+    color: colors.muted,
+  },
+  dateRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 10,
+  },
+  dateField: {
+    flex: 1,
+  },
+  dateInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 15,
+    color: colors.ink,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  chipText: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 13,
+    color: colors.ink,
+  },
+  chipToday: {
+    borderRadius: 999,
+    backgroundColor: colors.logoRed,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  chipTodayText: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 13,
+    color: colors.white,
+  },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(44,36,32,0.45)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  sheet: {
+    backgroundColor: colors.cream,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.goldBorder,
+    padding: 14,
+    gap: 6,
+    maxHeight: '80%',
+  },
+  sheetTitle: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 16,
+    color: colors.ink,
+    marginBottom: 6,
+  },
+  yearOption: {
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  yearOptionSelected: {
+    borderColor: colors.logoRed,
+    backgroundColor: colors.logoRedSoft,
+  },
+  yearOptionText: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 15,
+    color: colors.ink,
+  },
+  yearOptionTextSelected: {
+    color: colors.logoRed,
   },
 });
