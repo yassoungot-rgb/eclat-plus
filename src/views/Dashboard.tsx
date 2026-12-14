@@ -19,23 +19,59 @@ import {
   saleStatusBadgeClass,
 } from '../types'
 
-/** Same presets as Finances — default dashboard period stays « today ». */
-function periodPreset(kind: 'day' | 'week' | 'month' | 'quarter' | 'year') {
-  const to = new Date()
-  const from = new Date()
+const EXERCISE_YEAR_MIN = 2024
+const EXERCISE_YEAR_MAX = 2035
+const EXERCISE_YEARS = Array.from(
+  { length: EXERCISE_YEAR_MAX - EXERCISE_YEAR_MIN + 1 },
+  (_, i) => EXERCISE_YEAR_MIN + i,
+)
+
+function defaultExerciseYear(now = new Date()) {
+  const y = now.getFullYear()
+  return Math.min(EXERCISE_YEAR_MAX, Math.max(EXERCISE_YEAR_MIN, y))
+}
+
+function yearBounds(year: number) {
+  return { from: `${year}-01-01`, to: `${year}-12-31` }
+}
+
+function clampYmdToYear(ymd: string, year: number) {
+  const { from, to } = yearBounds(year)
+  if (ymd < from) return from
+  if (ymd > to) return to
+  return ymd
+}
+
+/** On year change: full calendar year, except current year → today (dashboard default). */
+function rangeForExerciseYear(year: number, now = new Date()) {
+  if (year === now.getFullYear()) {
+    const day = todayKey()
+    return { from: day, to: day }
+  }
+  return yearBounds(year)
+}
+
+/** Presets anchored in the selected exercise year (clamped to Jan 1 … Dec 31). */
+function periodPreset(kind: 'day' | 'week' | 'month' | 'quarter' | 'year', year: number) {
+  const now = new Date()
+  const isCurrentYear = year === now.getFullYear()
+  const to = isCurrentYear ? new Date(now) : new Date(year, 11, 31)
+  const from = new Date(to)
   if (kind === 'day') {
     /* same day */
   } else if (kind === 'week') {
     from.setDate(to.getDate() - 6)
   } else if (kind === 'month') {
-    from.setDate(1)
+    from.setFullYear(year, to.getMonth(), 1)
   } else if (kind === 'quarter') {
     const q = Math.floor(to.getMonth() / 3) * 3
-    from.setMonth(q, 1)
+    from.setFullYear(year, q, 1)
   } else {
-    from.setMonth(0, 1)
+    from.setFullYear(year, 0, 1)
   }
-  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }
+  const toYmd = clampYmdToYear(to.toISOString().slice(0, 10), year)
+  const fromYmd = clampYmdToYear(from.toISOString().slice(0, 10), year)
+  return normalizeRange(fromYmd, toYmd)
 }
 
 function normalizeRange(from: string, to: string) {
@@ -54,11 +90,29 @@ export function Dashboard() {
   const showDeliveries = canAccess('/livraisons')
 
   const today = todayKey()
+  const currentCalendarYear = new Date().getFullYear()
+  const [exerciseYear, setExerciseYear] = useState(defaultExerciseYear)
+  const yearMinMax = yearBounds(exerciseYear)
   const [from, setFrom] = useState(today)
   const [to, setTo] = useState(today)
   const range = useMemo(() => normalizeRange(from, to), [from, to])
   const isSingleDay = range.from === range.to
   const isTodayRange = isSingleDay && range.from === today
+
+  function setFromClamped(next: string) {
+    setFrom(clampYmdToYear(next, exerciseYear))
+  }
+
+  function setToClamped(next: string) {
+    setTo(clampYmdToYear(next, exerciseYear))
+  }
+
+  function applyExerciseYear(year: number) {
+    setExerciseYear(year)
+    const next = rangeForExerciseYear(year)
+    setFrom(next.from)
+    setTo(next.to)
+  }
 
   const [situationDay, setSituationDay] = useState(todayKey)
   const isTodaySituation = situationDay === todayKey()
@@ -143,7 +197,7 @@ export function Dashboard() {
   ) : null
 
   function applyPreset(kind: 'day' | 'week' | 'month' | 'quarter' | 'year') {
-    const p = periodPreset(kind)
+    const p = periodPreset(kind, exerciseYear)
     setFrom(p.from)
     setTo(p.to)
   }
@@ -166,49 +220,70 @@ export function Dashboard() {
 
       {!isLivreur && (
         <section className="panel" style={{ marginBottom: '1rem' }}>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="dashboard-from">Du</label>
-              <input
-                id="dashboard-from"
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                aria-label="Date de début"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="dashboard-to">Au</label>
-              <input
-                id="dashboard-to"
-                type="date"
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-                aria-label="Date de fin"
-              />
-            </div>
-            <div className="field full">
-              <label>Raccourcis</label>
-              <div className="chips">
-                {(
-                  [
-                    ['day', 'Jour'],
-                    ['week', 'Semaine'],
-                    ['month', 'Mois'],
-                    ['quarter', 'Trimestre'],
-                    ['year', 'Année'],
-                  ] as const
-                ).map(([k, label]) => (
-                  <button key={k} type="button" className="chip" onClick={() => applyPreset(k)}>
-                    {label}
-                  </button>
-                ))}
-                {!isTodayRange && (
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => applyPreset('day')}>
-                    Aujourd’hui
-                  </button>
-                )}
+          <div className="dashboard-filters">
+            <div className="form-grid dashboard-filters-range">
+              <div className="field">
+                <label htmlFor="dashboard-from">Du</label>
+                <input
+                  id="dashboard-from"
+                  type="date"
+                  value={from}
+                  min={yearMinMax.from}
+                  max={yearMinMax.to}
+                  onChange={(e) => setFromClamped(e.target.value)}
+                  aria-label="Date de début"
+                />
               </div>
+              <div className="field">
+                <label htmlFor="dashboard-to">Au</label>
+                <input
+                  id="dashboard-to"
+                  type="date"
+                  value={to}
+                  min={yearMinMax.from}
+                  max={yearMinMax.to}
+                  onChange={(e) => setToClamped(e.target.value)}
+                  aria-label="Date de fin"
+                />
+              </div>
+              <div className="field full">
+                <label>Raccourcis</label>
+                <div className="chips">
+                  {(
+                    [
+                      ['day', 'Jour'],
+                      ['week', 'Semaine'],
+                      ['month', 'Mois'],
+                      ['quarter', 'Trimestre'],
+                      ['year', 'Année'],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button key={k} type="button" className="chip" onClick={() => applyPreset(k)}>
+                      {label}
+                    </button>
+                  ))}
+                  {!isTodayRange && exerciseYear === currentCalendarYear && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => applyPreset('day')}>
+                      Aujourd’hui
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="field dashboard-filters-year">
+              <label htmlFor="dashboard-exercice-year">Année d&apos;exercice</label>
+              <select
+                id="dashboard-exercice-year"
+                value={exerciseYear}
+                onChange={(e) => applyExerciseYear(Number(e.target.value))}
+                aria-label="Année d'exercice"
+              >
+                {EXERCISE_YEARS.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </section>
