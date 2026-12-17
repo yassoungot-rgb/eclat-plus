@@ -4,7 +4,7 @@ import { AlertTriangle, Package, ShoppingBag, Truck } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useBoutique } from '../lib/store'
 import { ROLE_ACCESS_MODES } from '../lib/roles'
-import { formatMoney, formatTime, isSameDay, todayLabel } from '../lib/format'
+import { formatMoney, formatTime, isInDateRange, todayLabel } from '../lib/format'
 import {
   computeLivreurSituationDuJour,
   shiftDayKey,
@@ -15,8 +15,68 @@ import {
   SALE_STATUS_LABELS,
   isCountedSale,
   isPendingSale,
+  saleAmountFor,
   saleStatusBadgeClass,
 } from '../types'
+
+const EXERCISE_YEAR_MIN = 2024
+const EXERCISE_YEAR_MAX = 2035
+const EXERCISE_YEARS = Array.from(
+  { length: EXERCISE_YEAR_MAX - EXERCISE_YEAR_MIN + 1 },
+  (_, i) => EXERCISE_YEAR_MIN + i,
+)
+
+function defaultExerciseYear(now = new Date()) {
+  const y = now.getFullYear()
+  return Math.min(EXERCISE_YEAR_MAX, Math.max(EXERCISE_YEAR_MIN, y))
+}
+
+function yearBounds(year: number) {
+  return { from: `${year}-01-01`, to: `${year}-12-31` }
+}
+
+function clampYmdToYear(ymd: string, year: number) {
+  const { from, to } = yearBounds(year)
+  if (ymd < from) return from
+  if (ymd > to) return to
+  return ymd
+}
+
+/** On year change: full calendar year, except current year → today (dashboard default). */
+function rangeForExerciseYear(year: number, now = new Date()) {
+  if (year === now.getFullYear()) {
+    const day = todayKey()
+    return { from: day, to: day }
+  }
+  return yearBounds(year)
+}
+
+/** Presets anchored in the selected exercise year (clamped to Jan 1 … Dec 31). */
+function periodPreset(kind: 'day' | 'week' | 'month' | 'quarter' | 'year', year: number) {
+  const now = new Date()
+  const isCurrentYear = year === now.getFullYear()
+  const to = isCurrentYear ? new Date(now) : new Date(year, 11, 31)
+  const from = new Date(to)
+  if (kind === 'day') {
+    /* same day */
+  } else if (kind === 'week') {
+    from.setDate(to.getDate() - 6)
+  } else if (kind === 'month') {
+    from.setFullYear(year, to.getMonth(), 1)
+  } else if (kind === 'quarter') {
+    const q = Math.floor(to.getMonth() / 3) * 3
+    from.setFullYear(year, q, 1)
+  } else {
+    from.setFullYear(year, 0, 1)
+  }
+  const toYmd = clampYmdToYear(to.toISOString().slice(0, 10), year)
+  const fromYmd = clampYmdToYear(from.toISOString().slice(0, 10), year)
+  return normalizeRange(fromYmd, toYmd)
+}
+
+function normalizeRange(from: string, to: string) {
+  return from <= to ? { from, to } : { from: to, to: from }
+}
 
 export function Dashboard() {
   const { user, canAccess } = useAuth()
@@ -28,6 +88,31 @@ export function Dashboard() {
   const showSales = canAccess('/ventes') || canAccess('/rapports')
   const showStock = canAccess('/stock')
   const showDeliveries = canAccess('/livraisons')
+
+  const today = todayKey()
+  const currentCalendarYear = new Date().getFullYear()
+  const [exerciseYear, setExerciseYear] = useState(defaultExerciseYear)
+  const yearMinMax = yearBounds(exerciseYear)
+  const [from, setFrom] = useState(today)
+  const [to, setTo] = useState(today)
+  const range = useMemo(() => normalizeRange(from, to), [from, to])
+  const isSingleDay = range.from === range.to
+  const isTodayRange = isSingleDay && range.from === today
+
+  function setFromClamped(next: string) {
+    setFrom(clampYmdToYear(next, exerciseYear))
+  }
+
+  function setToClamped(next: string) {
+    setTo(clampYmdToYear(next, exerciseYear))
+  }
+
+  function applyExerciseYear(year: number) {
+    setExerciseYear(year)
+    const next = rangeForExerciseYear(year)
+    setFrom(next.from)
+    setTo(next.to)
+  }
 
   const [situationDay, setSituationDay] = useState(todayKey)
   const isTodaySituation = situationDay === todayKey()
@@ -45,18 +130,57 @@ export function Dashboard() {
         createdAt: d.createdAt,
         updatedAt: d.updatedAt,
         deliveredAt: d.deliveredAt,
-        saleTotal: d.saleId ? salesById.get(d.saleId)?.total ?? null : null,
+        saleAmount: saleAmountFor(d.saleId ? salesById.get(d.saleId) : undefined),
       })),
       situationDay,
     )
   }, [isLivreur, deliveries, salesById, situationDay])
-  const todaySales = data.sales.filter((s) => isSameDay(s.createdAt) && isCountedSale(s))
-  const todayPending = data.sales.filter((s) => isSameDay(s.createdAt) && isPendingSale(s))
-  const todayRevenue = todaySales.reduce((s, x) => s + x.total, 0)
+
+  const inRange = (iso: string) => isInDateRange(iso, range.from, range.to)
+
+  const rangeSales = useMemo(
+    () => data.sales.filter((s) => inRange(s.createdAt) && isCountedSale(s)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inRange closed over range
+    [data.sales, range.from, range.to],
+  )
+  const rangePending = useMemo(
+    () => data.sales.filter((s) => inRange(s.createdAt) && isPendingSale(s)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.sales, range.from, range.to],
+  )
+  const rangeRevenue = rangeSales.reduce((s, x) => s + x.total, 0)
+
   const openDeliveries = deliveries.filter(
     (d) => d.status !== 'livrée' && d.status !== 'non_livrée' && d.status !== 'annulée',
   )
-  const recentSales = data.sales.filter((s) => s.status !== 'annulée')
+  const rangeDeliveries = useMemo(
+    () =>
+      deliveries
+        .filter((d) => inRange(d.createdAt))
+        .slice()
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [deliveries, range.from, range.to],
+  )
+  const rangeOpenDeliveries = rangeDeliveries.filter(
+    (d) => d.status !== 'livrée' && d.status !== 'non_livrée' && d.status !== 'annulée',
+  )
+
+  const rangeRecentSales = useMemo(
+    () =>
+      data.sales
+        .filter((s) => s.status !== 'annulée' && inRange(s.createdAt))
+        .slice()
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.sales, range.from, range.to],
+  )
+
+  const periodLabel = isTodayRange
+    ? 'aujourd’hui'
+    : isSingleDay
+      ? range.from
+      : `${range.from} → ${range.to}`
 
   const cta = isLivreur ? (
     <Link to="/livraisons" className="btn btn-primary">
@@ -71,6 +195,12 @@ export function Dashboard() {
       <ShoppingBag size={16} /> Nouvelle vente
     </Link>
   ) : null
+
+  function applyPreset(kind: 'day' | 'week' | 'month' | 'quarter' | 'year') {
+    const p = periodPreset(kind, exerciseYear)
+    setFrom(p.from)
+    setTo(p.to)
+  }
 
   return (
     <>
@@ -87,6 +217,77 @@ export function Dashboard() {
         </div>
         {cta}
       </header>
+
+      {!isLivreur && (
+        <section className="panel" style={{ marginBottom: '1rem' }}>
+          <div className="dashboard-filters">
+            <div className="form-grid dashboard-filters-range">
+              <div className="field">
+                <label htmlFor="dashboard-from">Du</label>
+                <input
+                  id="dashboard-from"
+                  type="date"
+                  value={from}
+                  min={yearMinMax.from}
+                  max={yearMinMax.to}
+                  onChange={(e) => setFromClamped(e.target.value)}
+                  aria-label="Date de début"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="dashboard-to">Au</label>
+                <input
+                  id="dashboard-to"
+                  type="date"
+                  value={to}
+                  min={yearMinMax.from}
+                  max={yearMinMax.to}
+                  onChange={(e) => setToClamped(e.target.value)}
+                  aria-label="Date de fin"
+                />
+              </div>
+              <div className="field full">
+                <label>Raccourcis</label>
+                <div className="chips">
+                  {(
+                    [
+                      ['day', 'Jour'],
+                      ['week', 'Semaine'],
+                      ['month', 'Mois'],
+                      ['quarter', 'Trimestre'],
+                      ['year', 'Année'],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button key={k} type="button" className="chip" onClick={() => applyPreset(k)}>
+                      {label}
+                    </button>
+                  ))}
+                  {!isTodayRange && exerciseYear === currentCalendarYear && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => applyPreset('day')}>
+                      Aujourd’hui
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="field dashboard-filters-year">
+              <label htmlFor="dashboard-exercice-year">Année d&apos;exercice</label>
+              <select
+                id="dashboard-exercice-year"
+                value={exerciseYear}
+                onChange={(e) => applyExerciseYear(Number(e.target.value))}
+                aria-label="Année d'exercice"
+              >
+                {EXERCISE_YEARS.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </section>
+      )}
 
       {isLivreur && livreurSituation ? (
         <section className="panel" style={{ marginBottom: '1rem' }}>
@@ -143,7 +344,7 @@ export function Dashboard() {
           </div>
           <section className="stats-row" style={{ marginBottom: 0 }}>
             <article className="stat">
-              <div className="stat-label">Confirmées (brut)</div>
+              <div className="stat-label">Confirmées (hors frais)</div>
               <div className="stat-value">{formatMoney(livreurSituation.ventesCumul)}</div>
               <div className="stat-hint">{livreurSituation.confirmées.count} livré et payé</div>
             </article>
@@ -160,16 +361,16 @@ export function Dashboard() {
               </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Frais déduits</div>
+              <div className="stat-label">Frais livraison</div>
               <div className="stat-value">{formatMoney(livreurSituation.fraisDeduits)}</div>
-              <div className="stat-hint">sur confirmées</div>
+              <div className="stat-hint">sur confirmées · hors ventes</div>
             </article>
             <article className="stat">
               <div className="stat-label">Net après frais</div>
               <div className="stat-value">{formatMoney(livreurSituation.netAprèsFrais)}</div>
               <div className="stat-hint">
-                {formatMoney(livreurSituation.ventesCumul)} −{' '}
-                {formatMoney(livreurSituation.fraisDeduits)}
+                encaissé {formatMoney(livreurSituation.encaisséClient)} −{' '}
+                {formatMoney(livreurSituation.fraisDeduits)} frais
               </div>
             </article>
           </section>
@@ -178,11 +379,13 @@ export function Dashboard() {
         <section className="stats-row">
           {showSales && (
             <article className="stat">
-              <div className="stat-label">CA du jour</div>
-              <div className="stat-value">{formatMoney(todayRevenue)}</div>
+              <div className="stat-label">CA {isTodayRange ? 'du jour' : 'période'}</div>
+              <div className="stat-value">{formatMoney(rangeRevenue)}</div>
               <div className="stat-hint">
-                {todaySales.length} payée(s)
-                {todayPending.length > 0 ? ` · ${todayPending.length} en attente` : ''}
+                {rangeSales.length} payée(s)
+                {rangePending.length > 0 ? ` · ${rangePending.length} en attente` : ''}
+                {' · '}
+                {periodLabel}
               </div>
             </article>
           )}
@@ -194,8 +397,17 @@ export function Dashboard() {
           )}
           {showDeliveries && (
             <article className="stat">
-              <div className="stat-label">Livraisons ouvertes</div>
-              <div className="stat-value">{openDeliveries.length}</div>
+              <div className="stat-label">
+                {isTodayRange ? 'Livraisons ouvertes' : 'Livraisons période'}
+              </div>
+              <div className="stat-value">
+                {isTodayRange ? openDeliveries.length : rangeDeliveries.length}
+              </div>
+              <div className="stat-hint">
+                {isTodayRange
+                  ? 'toutes statuts ouverts'
+                  : `${rangeOpenDeliveries.length} ouverte(s) · ${periodLabel}`}
+              </div>
             </article>
           )}
         </section>
@@ -235,14 +447,23 @@ export function Dashboard() {
           <section className="panel">
             <div className="panel-header">
               <h2 className="panel-title">
-                <Truck size={18} /> {isLivreur ? 'Mes courses' : 'Livraisons en cours'}
+                <Truck size={18} />{' '}
+                {isLivreur
+                  ? 'Mes courses'
+                  : isTodayRange
+                    ? 'Livraisons en cours'
+                    : 'Livraisons de la période'}
               </h2>
               <Link to="/livraisons" className="btn btn-secondary btn-sm">
                 Voir
               </Link>
             </div>
-            {openDeliveries.length === 0 ? (
-              <p className="empty">Pas de livraison ouverte.</p>
+            {(isLivreur || isTodayRange ? openDeliveries : rangeDeliveries).length === 0 ? (
+              <p className="empty">
+                {isTodayRange || isLivreur
+                  ? 'Pas de livraison ouverte.'
+                  : 'Aucune livraison sur la période.'}
+              </p>
             ) : (
               <div className="table-wrap">
                 <table className="data">
@@ -254,15 +475,17 @@ export function Dashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {openDeliveries.slice(0, 6).map((d) => (
-                      <tr key={d.id}>
-                        <td>{d.customerName}</td>
-                        <td>{d.trackingCode}</td>
-                        <td>
-                          <span className="badge badge-info">{DELIVERY_STATUS_LABELS[d.status]}</span>
-                        </td>
-                      </tr>
-                    ))}
+                    {(isLivreur || isTodayRange ? openDeliveries : rangeDeliveries)
+                      .slice(0, 6)
+                      .map((d) => (
+                        <tr key={d.id}>
+                          <td>{d.customerName}</td>
+                          <td>{d.trackingCode}</td>
+                          <td>
+                            <span className="badge badge-info">{DELIVERY_STATUS_LABELS[d.status]}</span>
+                          </td>
+                        </tr>
+                      ))}
                   </tbody>
                 </table>
               </div>
@@ -275,11 +498,12 @@ export function Dashboard() {
         <section className="panel" style={{ marginTop: '1rem' }}>
           <div className="panel-header">
             <h2 className="panel-title">
-              <Package size={18} /> Dernières ventes
+              <Package size={18} />{' '}
+              {isTodayRange ? 'Dernières ventes' : `Ventes · ${periodLabel}`}
             </h2>
           </div>
-          {recentSales.length === 0 ? (
-            <p className="empty">Aucune vente.</p>
+          {rangeRecentSales.length === 0 ? (
+            <p className="empty">Aucune vente sur la période.</p>
           ) : (
             <div className="table-wrap">
               <table className="data">
@@ -292,7 +516,7 @@ export function Dashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {recentSales.slice(0, 8).map((s) => (
+                  {rangeRecentSales.slice(0, 8).map((s) => (
                     <tr key={s.id} className={s.status === 'en_attente' ? 'row-pending' : undefined}>
                       <td>{formatTime(s.createdAt)}</td>
                       <td>{s.items.map((i) => `${i.quantity}× ${i.productName}`).join(', ')}</td>

@@ -8,12 +8,14 @@
  * Jour = Abidjan/UTC (offset 0) via préfixe ISO YYYY-MM-DD.
  * Inclut une course si created_at, updated_at ou delivered_at tombe sur ce jour.
  *
- * Net : ventesCumul (confirmées brut) − frais sur ces mêmes courses confirmées.
+ * Montants de vente = articles hors frais de livraison (règle : une vente livrée
+ * ne compte jamais les frais). Les frais sont suivis à part :
+ * encaisséClient = ventesCumul + fraisDeduits ; netAprèsFrais = ventesCumul.
  */
 
 export type LivreurSituationBucket = {
   count: number
-  /** Cumul des montants de vente (sale.total si dispo, sinon delivery.total). */
+  /** Cumul des montants de vente hors frais de livraison. */
   salesTotal: number
 }
 
@@ -24,23 +26,26 @@ export type LivreurSituationDuJour = {
   nonLivrées: LivreurSituationBucket
   /** Cumul des frais de livraison (delivery_fee) sur toutes les courses du jour. */
   fraisLivraison: { count: number; total: number }
-  /** Cumul ventes confirmées (brut, avant déduction frais). */
+  /** Cumul ventes confirmées, hors frais de livraison. */
   ventesCumul: number
-  /** Frais déduits des confirmées uniquement. */
+  /** Frais de livraison des courses confirmées (suivis à part, jamais dans la vente). */
   fraisDeduits: number
-  /** ventesCumul − fraisDeduits (jamais négatif). */
+  /** Montant collecté auprès des clients sur les confirmées : ventesCumul + fraisDeduits. */
+  encaisséClient: number
+  /** Net à reverser = encaisséClient − fraisDeduits = ventesCumul (pas de double déduction). */
   netAprèsFrais: number
 }
 
 export type LivreurSituationDeliveryInput = {
   status: string
+  /** Montant livraison (articles + frais) collecté auprès du client. */
   total: number
   deliveryFee: number
   createdAt: string
   updatedAt: string
   deliveredAt?: string | null
-  /** Montant vente liée ; si absent on utilise delivery.total. */
-  saleTotal?: number | null
+  /** Montant articles de la vente liée (sous-total − réduction) ; sinon delivery.total − frais. */
+  saleAmount?: number | null
 }
 
 export function dayKey(iso: string | null | undefined): string | null {
@@ -81,6 +86,17 @@ export function isDeliveryOnDay(
   )
 }
 
+/** Sale amount without delivery fee, from the linked sale or the delivery itself. */
+export function saleAmountExclFee(
+  d: Pick<LivreurSituationDeliveryInput, 'total' | 'deliveryFee' | 'saleAmount'>,
+): number {
+  if (d.saleAmount != null && Number.isFinite(Number(d.saleAmount))) {
+    return Math.max(0, Math.round(Number(d.saleAmount)))
+  }
+  const fee = Math.max(0, Math.round(Number(d.deliveryFee) || 0))
+  return Math.max(0, Math.round(Number(d.total) || 0) - fee)
+}
+
 function emptyBucket(): LivreurSituationBucket {
   return { count: 0, salesTotal: 0 }
 }
@@ -98,30 +114,26 @@ export function computeLivreurSituationDuJour(
 
   for (const d of deliveries) {
     if (!isDeliveryOnDay(d, day)) continue
-    const saleTotal =
-      d.saleTotal != null && Number.isFinite(Number(d.saleTotal))
-        ? Math.max(0, Math.round(Number(d.saleTotal)))
-        : Math.max(0, Math.round(Number(d.total) || 0))
+    const amount = saleAmountExclFee(d)
     const fee = Math.max(0, Math.round(Number(d.deliveryFee) || 0))
     fraisCount += 1
     fraisTotal += fee
 
     if (d.status === 'livrée') {
       confirmées.count += 1
-      confirmées.salesTotal += saleTotal
+      confirmées.salesTotal += amount
       fraisDeduits += fee
     } else if (d.status === 'annulée') {
       annulées.count += 1
-      annulées.salesTotal += saleTotal
+      annulées.salesTotal += amount
     } else {
       // non_livrée, en_transit (Reporté), en_préparation, expédiée, …
       nonLivrées.count += 1
-      nonLivrées.salesTotal += saleTotal
+      nonLivrées.salesTotal += amount
     }
   }
 
   const ventesCumul = confirmées.salesTotal
-  const netAprèsFrais = Math.max(0, ventesCumul - fraisDeduits)
 
   return {
     date: day,
@@ -131,6 +143,7 @@ export function computeLivreurSituationDuJour(
     fraisLivraison: { count: fraisCount, total: fraisTotal },
     ventesCumul,
     fraisDeduits,
-    netAprèsFrais,
+    encaisséClient: ventesCumul + fraisDeduits,
+    netAprèsFrais: ventesCumul,
   }
 }

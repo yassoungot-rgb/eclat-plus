@@ -31,6 +31,13 @@ export function isSameDay(iso: string, day: Date = new Date()) {
   return isWithinInterval(d, { start: startOfDay(day), end: endOfDay(day) })
 }
 
+/** Inclusive calendar range on `yyyy-MM-dd` bounds (local day starts/ends). */
+export function isInDateRange(iso: string, fromYmd: string, toYmd: string) {
+  const start = startOfDay(parseISO(fromYmd <= toYmd ? fromYmd : toYmd))
+  const end = endOfDay(parseISO(fromYmd <= toYmd ? toYmd : fromYmd))
+  return isWithinInterval(parseISO(iso), { start, end })
+}
+
 export function todayLabel() {
   return format(new Date(), 'EEEE d MMMM yyyy', { locale: fr })
 }
