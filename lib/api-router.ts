@@ -7,6 +7,7 @@ import { runtimeEnv } from './runtime-env'
 import { applyRoleModeModules, canToggleRoleModule } from './role-modes'
 import { scrubPlaintextPasswords, seedIfEmpty } from './seed'
 import { handleFinanceRequest } from './finance-router'
+import { handleSmsAgentRequest } from './sms-agent-router'
 import { computeLivreurSituationDuJour, todayKey } from './livreur-situation'
 
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12 // 12h
@@ -782,6 +783,19 @@ export async function handleApiRequest(request: Request): Promise<Response> {
         [resetId, target.id, username, hashPassword(password), t],
       )
       return respond(200, { pending: true, message: FORGOT_PENDING_MESSAGE })
+    }
+
+    // ——— SMS Windows agent (machine auth; additive; before user session gate) ———
+    if (pathname.startsWith('/api/sms-agent')) {
+      const smsResponse = await handleSmsAgentRequest({
+        method,
+        pathname,
+        request,
+        respond,
+        readJsonBody,
+        getUserByToken,
+      })
+      if (smsResponse) return withCors(smsResponse, origin, requestUrl)
     }
 
     const authHeader = request.headers.get('authorization')
